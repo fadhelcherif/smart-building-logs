@@ -4,7 +4,9 @@ import re
 from datetime import datetime
 
 REQUIRED_COLUMNS = ["timestamp", "sensor_id", "zone", "type", "value", "unit", "level", "message"]  # RM-16
-LEVELS = {"INFO", "WARNING", "CRITICAL", "ERROR"}
+LEVELS = ["INFO", "WARNING", "CRITICAL", "ERROR"]   # fixed order, also used by the search form
+TYPES = ["temperature", "humidity", "co2", "light", "presence", "electricity", "water", "heating"]
+ZONE = re.compile(r"^(SS|E[0-9]+)$")
 SENSOR_ID = re.compile(r"^[A-Z0-9]+-(SS|E\d+)-[A-Z0-9]+$")  # RM-02, ex: TEMP-E2-S204, CO2-E3-O301
 MAX_INVALID_RATIO = 0.10  # RM-17
 PREVIEW_LINES = 10        # US-02
@@ -22,6 +24,13 @@ def check_row(row):
         float(row.get("value"))
     except (TypeError, ValueError):
         return "value n'est pas un nombre"
+    zone = str(row.get("zone", ""))
+    if not ZONE.match(zone):
+        return "zone invalide"
+    if zone != str(row["sensor_id"]).split("-")[1]:
+        return "zone différente de celle du sensor_id"
+    if row.get("type") not in TYPES:
+        return "type inconnu"
     if row.get("level") not in LEVELS:
         return "level inconnu"
     return None

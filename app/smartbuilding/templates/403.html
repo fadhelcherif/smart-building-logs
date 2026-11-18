@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Accès refusé</h1>
+<p class="error">Vous n'avez pas les droits nécessaires pour accéder à cette page.</p>
+<p><a href="{{ url_for('search.search') }}">Retour à la recherche</a></p>
+{% endblock %}

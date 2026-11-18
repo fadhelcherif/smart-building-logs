@@ -94,7 +94,7 @@ def iso(value):
 
 @bp.route("/logs")
 def logs():
-    params, errors = parse_filters(request.args)
+    params, errors = parse_filters(request.args, strict=True)
 
     size_text = request.args.get("size", str(PAGE_SIZE)).strip()
     size = int(size_text) if size_text.isdigit() else 0
@@ -132,7 +132,7 @@ def files():
 def stats():
     # Only these three filters are used here
     wanted = MultiDict((k, v) for k, v in request.args.items(multi=True) if k in ("zone", "date_from", "date_to"))
-    params, errors = parse_filters(wanted)
+    params, errors = parse_filters(wanted, strict=True)
     check_errors(errors)
 
     key = cache_key({"endpoint": "stats", **params})

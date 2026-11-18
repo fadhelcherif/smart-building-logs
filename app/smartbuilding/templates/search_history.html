@@ -4,16 +4,17 @@
 <h1>Historique des recherches</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <table>
-  <tr><th>Date (UTC)</th><th>Critères</th><th>Résultats</th><th></th></tr>
+  <tr><th>Date (UTC)</th>{% if g.user.role == "admin" %}<th>Utilisateur</th>{% endif %}<th>Critères</th><th>Résultats</th><th></th></tr>
   {% for e in entries %}
   <tr>
     <td>{{ e.date }}</td>
+    {% if g.user.role == "admin" %}<td>{{ e.user }}</td>{% endif %}
     <td>{{ e.criteria }}</td>
     <td>{{ e.total }}</td>
     <td><a href="{{ e.url }}">Relancer</a></td>
   </tr>
   {% else %}
-  <tr><td colspan="4">Aucune recherche enregistrée.</td></tr>
+  <tr><td colspan="{{ 5 if g.user.role == 'admin' else 4 }}">Aucune recherche enregistrée.</td></tr>
   {% endfor %}
 </table>
 {% endblock %}

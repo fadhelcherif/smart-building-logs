@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Connexion</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" style="max-width: 320px">
+  <input type="hidden" name="next" value="{{ next_url }}">
+  <p><label>Nom d'utilisateur<br><input name="username" value="{{ username or '' }}" required autofocus style="width: 100%"></label></p>
+  <p><label>Mot de passe<br><input name="password" type="password" required style="width: 100%"></label></p>
+  <button type="submit">Se connecter</button>
+</form>
+{% endblock %}

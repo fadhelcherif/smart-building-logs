@@ -11,6 +11,9 @@
     td progress { width: 120px; }
     body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
     nav { background: #1f3a5f; padding: 12px 24px; }
+    nav form { display: inline; }
+    nav .who { float: right; color: #fff; }
+    nav .who button { margin-left: 10px; padding: 4px 12px; background: #3d5f8f; }
     nav a { color: #fff; margin-right: 20px; text-decoration: none; font-weight: 600; }
     main { max-width: 1000px; margin: 24px auto; background: #fff; padding: 24px; border-radius: 8px; }
     table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -32,11 +35,22 @@
 </head>
 <body>
   <nav>
-    <a href="{{ url_for('uploads.upload') }}">Importer</a>
-    <a href="{{ url_for('uploads.files') }}">Fichiers importés</a>
-    <a href="{{ url_for('search.search') }}">Recherche</a>
-    <a href="{{ url_for('search.history') }}">Historique</a>
-    <a href="{{ url_for('api_docs.docs') }}">API</a>
+    {% if g.user %}
+      {% if g.user.role == "admin" %}
+      <a href="{{ url_for('uploads.upload') }}">Importer</a>
+      <a href="{{ url_for('uploads.files') }}">Fichiers importés</a>
+      {% endif %}
+      <a href="{{ url_for('search.search') }}">Recherche</a>
+      <a href="{{ url_for('search.history') }}">Historique</a>
+      {% if g.user.role == "admin" %}<a href="{{ url_for('auth.users') }}">Utilisateurs</a>{% endif %}
+      <a href="{{ url_for('api_docs.docs') }}">API</a>
+      <span class="who">
+        {{ g.user.username }} ({{ ROLES[g.user.role] }})
+        <form method="post" action="{{ url_for('auth.logout') }}"><button type="submit">Déconnexion</button></form>
+      </span>
+    {% else %}
+      <strong style="color:#fff">Smart Building</strong>
+    {% endif %}
   </nav>
   <main>{% block content %}{% endblock %}</main>
 </body>

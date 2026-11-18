@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
 
-from flask import Blueprint, current_app, render_template, request, url_for
+from flask import Blueprint, current_app, g, render_template, request, url_for
+
+from .auth import login_required
 
 from .searchlib import (INDEX, MAX_RESULTS, MULTI_FIELDS, PAGE_SIZE, cache_get, cache_key, cache_set,
-                        parse_filters, parse_page, run_search)
+                        clean_choices, parse_filters, parse_page, run_search)
 
 bp = Blueprint("search", __name__)
 
@@ -46,10 +48,10 @@ def get_choices():
             index=INDEX, size=0,
             aggs={field: {"terms": {"field": field, "size": 50}} for field in MULTI_FIELDS},
         )
-        choices = {
+        choices = clean_choices({
             field: [b["key"] for b in response["aggregations"][field]["buckets"]]
             for field in MULTI_FIELDS
-        }
+        })
     except Exception:
         return DEFAULT_CHOICES
     # Empty index: keep the fixed lists so the form is still usable
@@ -71,7 +73,7 @@ def save_history(params, total, from_cache):
             "total_hits": total,
             "from_cache": from_cache,
             "searched_at": datetime.now(timezone.utc),
-            "user": None,   # login comes later
+            "user": g.user["username"],
         })
     except Exception:
         pass   # history is optional, the search must still work
@@ -80,6 +82,7 @@ def save_history(params, total, from_cache):
 # ---------- Pages ----------
 
 @bp.route("/search")
+@login_required
 def search():
     params, errors = parse_filters(request.args)
     params["page"], page_errors = parse_page(request.args, PAGE_SIZE)
@@ -112,9 +115,12 @@ def search():
 
 
 @bp.route("/search/history")
+@login_required
 def history():
     try:
-        docs = list(history_collection().find().sort("searched_at", -1).limit(20))
+        # An admin sees everyone's searches, other users only their own
+        query = {} if g.user["role"] == "admin" else {"user": g.user["username"]}
+        docs = list(history_collection().find(query).sort("searched_at", -1).limit(20))
     except Exception:
         return render_template("search_history.html", entries=[],
                                error="MongoDB est injoignable : l'historique est indisponible.")
@@ -125,6 +131,7 @@ def history():
             "date": doc["searched_at"].strftime("%d/%m/%Y %H:%M"),
             "criteria": describe(doc["params"]),
             "total": doc["total_hits"],
+            "user": doc.get("user") or "—",
             "url": url_for("search.search", **params),
         })
     return render_template("search_history.html", entries=entries, error=None)

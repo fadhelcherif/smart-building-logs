@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
+from .validation import LEVELS, TYPES, ZONE
+
 INDEX = "sensor-logs-*"
 PAGE_SIZE = 50
 MAX_RESULTS = 10000        # Elasticsearch limit on from + size
@@ -46,8 +48,29 @@ def parse_date(text):
     return parsed.strftime(DATE_FORMAT)
 
 
-def parse_filters(args):
-    """Read the filters (everything except paging). Returns (params, errors)."""
+def allowed(field, value):
+    if field == "zone":
+        return bool(ZONE.match(value))
+    return value in (LEVELS if field == "level" else TYPES)
+
+
+def sort_zones(zones):
+    """SS first, then E0, E1, E2... (numeric order)."""
+    return sorted(zones, key=lambda z: -1 if z == "SS" else int(z[1:]))
+
+
+def clean_choices(found):
+    """Keep only allowed values of the aggregation, in a fixed order."""
+    return {
+        "zone": sort_zones(z for z in found.get("zone", []) if allowed("zone", z)),
+        "level": [v for v in LEVELS if v in found.get("level", [])],
+        "type": [v for v in TYPES if v in found.get("type", [])],
+    }
+
+
+def parse_filters(args, strict=False):
+    """Read the filters (everything except paging). Returns (params, errors).
+    Unknown zone/level/type values are ignored, or reported as errors if strict (API)."""
     params, errors = {}, []
 
     q = args.get("q", "").strip()
@@ -58,6 +81,10 @@ def parse_filters(args):
         params["sensor_id"] = sensor_id
     for field in MULTI_FIELDS:
         values = sorted(set(v for v in args.getlist(field) if v))
+        unknown = [v for v in values if not allowed(field, v)]
+        if unknown and strict:
+            errors.append(f"Valeur inconnue pour {field} : {', '.join(unknown)}.")
+        values = [v for v in values if allowed(field, v)]
         if values:
             params[field] = values
 

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Utilisateurs</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if success %}<p class="ok">{{ success }}</p>{% endif %}
+
+<table>
+  <tr><th>Utilisateur</th><th>Rôle</th><th>Actif</th><th>Créé le</th><th>Dernière connexion</th><th></th></tr>
+  {% for u in users %}
+  <tr>
+    <td>{{ u.username }}</td>
+    <td>{{ ROLES[u.role] }}</td>
+    <td>{{ "Oui" if u.active else "Non" }}</td>
+    <td>{{ u.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
+    <td>{{ u.last_login.strftime("%d/%m/%Y %H:%M") if u.last_login else "—" }}</td>
+    <td>
+      {% if u._id|string != g.user.user_id %}
+      <form method="post" action="{{ url_for('auth.toggle_user', user_id=u._id) }}">
+        <button type="submit" class="secondary">{{ "Désactiver" if u.active else "Activer" }}</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Créer un compte</h2>
+<form method="post" style="max-width: 320px">
+  <p><label>Nom d'utilisateur<br><input name="username" value="{{ form.username or '' }}" required style="width: 100%"></label></p>
+  <p><label>Mot de passe (8 caractères minimum)<br><input name="password" type="password" minlength="8" required style="width: 100%"></label></p>
+  <p><label>Rôle<br>
+    <select name="role">
+      {% for key, label in ROLES.items() %}
+      <option value="{{ key }}" {{ "selected" if form.role == key }}>{{ label }}</option>
+      {% endfor %}
+    </select></label></p>
+  <button type="submit">Créer</button>
+</form>
+{% endblock %}

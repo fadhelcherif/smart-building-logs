@@ -2,13 +2,16 @@ import os
 
 import redis
 from elasticsearch import Elasticsearch
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, redirect, render_template, url_for
 from pymongo import MongoClient
 
 
 def create_app():
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # RM-15: 100 Mo maximum
+    app.secret_key = os.environ["SECRET_KEY"]             # signs the session cookie
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
     # Connections to the three databases (addresses come from docker-compose.yml)
     app.es = Elasticsearch(os.environ["ELASTICSEARCH_URL"])
@@ -17,7 +20,7 @@ def create_app():
 
     @app.route("/")
     def index():
-        return "<h1>Smart Building</h1><p>L'application fonctionne. Voir <a href='/health'>/health</a>.</p>"
+        return redirect(url_for("search.search"))
 
     @app.route("/health")
     def health():
@@ -36,6 +39,10 @@ def create_app():
         return jsonify(status="ok" if healthy else "degraded", services=services), (200 if healthy else 503)
    
    
+    from .auth import bp as auth_bp, init_auth
+    app.register_blueprint(auth_bp)
+    init_auth(app)   # unique index + first admin
+
     from .uploads import bp as uploads_bp
     app.register_blueprint(uploads_bp)
 

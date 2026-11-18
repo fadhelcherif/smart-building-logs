@@ -1,3 +1,5 @@
+import csv
+import json
 import os
 from datetime import datetime, timezone
 
@@ -5,7 +7,8 @@ from bson import ObjectId
 from flask import Blueprint, current_app, redirect, render_template, request, url_for
 from werkzeug.utils import secure_filename
 
-from .validation import REQUIRED_COLUMNS, validate_file
+from .auth import role_required
+from .validation import REQUIRED_COLUMNS, check_row, read_rows, validate_file
 
 bp = Blueprint("uploads", __name__)
 
@@ -26,6 +29,7 @@ def collection():
 
 
 @bp.route("/upload", methods=["GET", "POST"])
+@role_required("admin")
 def upload():
     if request.method == "GET":
         return render_template("upload.html")
@@ -63,18 +67,43 @@ def upload():
                            report=report, columns=REQUIRED_COLUMNS)
 
 
+def normalize_file(staging_path, fmt, final_path):
+    """Write a clean copy for Logstash: only valid rows, columns in the fixed order.
+    Logstash maps CSV columns by position, so the order must never depend on the user's file."""
+    part_path = final_path + ".part"   # Logstash only reads *.csv and *.json
+    try:
+        with open(part_path, "w", encoding="utf-8", newline="") as out:
+            writer = csv.DictWriter(out, fieldnames=REQUIRED_COLUMNS, lineterminator="\n")
+            if fmt == "csv":
+                writer.writeheader()
+            for _, row in read_rows(staging_path, fmt):
+                if row is None or check_row(row):
+                    continue   # RM-17: invalid rows are ignored
+                clean = {column: row[column] for column in REQUIRED_COLUMNS}
+                if fmt == "csv":
+                    writer.writerow(clean)
+                else:
+                    out.write(json.dumps(clean, ensure_ascii=False) + "\n")
+        os.replace(part_path, final_path)   # instant: Logstash never sees a half-written file
+    finally:
+        if os.path.exists(part_path):
+            os.remove(part_path)
+    os.remove(staging_path)
+
+
 @bp.route("/upload/<record_id>/confirm", methods=["POST"])
+@role_required("admin")
 def confirm(record_id):
     record = collection().find_one({"_id": ObjectId(record_id), "status": "en_attente"})
     if record:
-        # Instant move: Logstash never sees a half-written file
-        os.replace(os.path.join(STAGING_DIR, record["stored_name"]),
-                   os.path.join(UPLOAD_DIR, record["stored_name"]))
+        normalize_file(os.path.join(STAGING_DIR, record["stored_name"]), record["format"],
+                       os.path.join(UPLOAD_DIR, record["stored_name"]))
         collection().update_one({"_id": record["_id"]}, {"$set": {"status": "en_cours"}})
     return redirect(url_for("uploads.files"))
 
 
 @bp.route("/upload/<record_id>/cancel", methods=["POST"])
+@role_required("admin")
 def cancel(record_id):
     record = collection().find_one({"_id": ObjectId(record_id), "status": "en_attente"})
     if record:
@@ -84,6 +113,7 @@ def cancel(record_id):
 
 
 @bp.route("/files")
+@role_required("admin")
 def files():
     records = list(collection().find().sort("uploaded_at", -1))
     for r in records:
