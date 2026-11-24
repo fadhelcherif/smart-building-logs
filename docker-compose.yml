@@ -67,6 +67,31 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: imports the dashboard (data view + Lens panels) into Kibana
+  kibana-setup:
+    image: curlimages/curl:8.10.1
+    container_name: sb-kibana-setup
+    volumes:
+      - ./kibana:/setup:ro
+    networks:
+      - smartbuilding-net
+    depends_on:
+      kibana:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        resp=$$(curl -s -X POST "http://kibana:5601/api/saved_objects/_import?overwrite=true" -H "kbn-xsrf: true" --form file=@/setup/dashboard.ndjson) &&
+        echo "$$resp" &&
+        echo "$$resp" | grep -q '"success":true' &&
+        echo "Kibana dashboard importe"
+    restart: "no"
 
   mongodb:
     image: mongo:7.0
