@@ -43,6 +43,7 @@
       <a href="{{ url_for('search.search') }}">Recherche</a>
       <a href="{{ url_for('search.history') }}">Historique</a>
       {% if g.user.role == "admin" %}<a href="{{ url_for('auth.users') }}">Utilisateurs</a>{% endif %}
+      <a href="{{ url_for('kibana.kibana') }}">Tableau de bord Kibana</a>
       <a href="{{ url_for('api_docs.docs') }}">API</a>
       <span class="who">
         {{ g.user.username }} ({{ ROLES[g.user.role] }})

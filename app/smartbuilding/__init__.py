@@ -53,6 +53,9 @@ def create_app():
     app.register_blueprint(api_bp)
     app.register_blueprint(docs_bp)
 
+    from .kibana import bp as kibana_bp
+    app.register_blueprint(kibana_bp)
+
     @app.errorhandler(413)
     def too_large(error):
         return render_template("upload.html", error="Fichier trop volumineux : 100 Mo maximum."), 413
