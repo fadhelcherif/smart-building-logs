@@ -1,8 +1,9 @@
 import os
+from datetime import datetime
 
 import redis
 from elasticsearch import Elasticsearch
-from flask import Flask, jsonify, redirect, render_template, url_for
+from flask import Flask, jsonify, render_template
 from pymongo import MongoClient
 
 
@@ -17,10 +18,6 @@ def create_app():
     app.es = Elasticsearch(os.environ["ELASTICSEARCH_URL"])
     app.mongo = MongoClient(os.environ["MONGO_URL"], serverSelectionTimeoutMS=3000)
     app.redis = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True, socket_timeout=3)
-
-    @app.route("/")
-    def index():
-        return redirect(url_for("search.search"))
 
     @app.route("/health")
     def health():
@@ -43,6 +40,13 @@ def create_app():
     app.register_blueprint(auth_bp)
     init_auth(app)   # unique index + first admin
 
+    from .auth import login_required
+
+    @app.route("/")
+    @login_required
+    def index():
+        return render_template("home.html")   # data is loaded by the page from /api/v1/dashboard
+
     from .uploads import bp as uploads_bp
     app.register_blueprint(uploads_bp)
 
@@ -60,8 +64,23 @@ def create_app():
     def too_large(error):
         return render_template("upload.html", error="Fichier trop volumineux : 100 Mo maximum."), 413
 
+    # Values used by every page (footer year, stylesheet version for the browser cache)
+    css_path = os.path.join(app.static_folder, "css", "app.css")
 
+    @app.context_processor
+    def inject_layout():
+        try:
+            version = int(os.path.getmtime(css_path))
+        except OSError:
+            version = 0
+        return {"YEAR": datetime.now().year, "CSS_VERSION": version}
 
-
+    @app.template_filter("fr_number")
+    def fr_number(value):
+        """1340 -> '1 340', 30.8 -> '30,8' (French number format)."""
+        if value is None:
+            return "–"
+        text = f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else f"{value:,}"
+        return text.replace(",", " ").replace(".", ",")
 
     return app

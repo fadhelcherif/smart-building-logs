@@ -1,40 +1,58 @@
 {% extends "base.html" %}
 
+{% block page_title %}Utilisateurs{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Gestion des comptes et des rôles.</p>{% endblock %}
+
 {% block content %}
-<h1>Utilisateurs</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if success %}<p class="ok">{{ success }}</p>{% endif %}
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+{% if success %}<div class="notice notice-ok" role="status">{{ success }}</div>{% endif %}
 
-<table>
-  <tr><th>Utilisateur</th><th>Rôle</th><th>Actif</th><th>Créé le</th><th>Dernière connexion</th><th></th></tr>
-  {% for u in users %}
-  <tr>
-    <td>{{ u.username }}</td>
-    <td>{{ ROLES[u.role] }}</td>
-    <td>{{ "Oui" if u.active else "Non" }}</td>
-    <td>{{ u.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
-    <td>{{ u.last_login.strftime("%d/%m/%Y %H:%M") if u.last_login else "—" }}</td>
-    <td>
-      {% if u._id|string != g.user.user_id %}
-      <form method="post" action="{{ url_for('auth.toggle_user', user_id=u._id) }}">
-        <button type="submit" class="secondary">{{ "Désactiver" if u.active else "Activer" }}</button>
-      </form>
-      {% endif %}
-    </td>
-  </tr>
-  {% endfor %}
-</table>
+<section class="card card-flush">
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Statut</th><th>Créé le</th><th>Dernière connexion</th><th></th></tr></thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td style="font-weight: 500">{{ u.username }}</td>
+          <td>{{ ROLES[u.role] }}</td>
+          <td><span class="pill {{ 'pill-green' if u.active else 'pill-gray' }}">{{ "Actif" if u.active else "Inactif" }}</span></td>
+          <td>{{ u.created_at.strftime("%d/%m/%Y %H:%M") }}</td>
+          <td>{{ u.last_login.strftime("%d/%m/%Y %H:%M") if u.last_login else "—" }}</td>
+          <td class="num">
+            {% if u._id|string != g.user.user_id %}
+            <form method="post" action="{{ url_for('auth.toggle_user', user_id=u._id) }}">
+              <button type="submit" class="btn btn-secondary">{{ "Désactiver" if u.active else "Activer" }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 
-<h2>Créer un compte</h2>
-<form method="post" style="max-width: 320px">
-  <p><label>Nom d'utilisateur<br><input name="username" value="{{ form.username or '' }}" required style="width: 100%"></label></p>
-  <p><label>Mot de passe (8 caractères minimum)<br><input name="password" type="password" minlength="8" required style="width: 100%"></label></p>
-  <p><label>Rôle<br>
-    <select name="role">
-      {% for key, label in ROLES.items() %}
-      <option value="{{ key }}" {{ "selected" if form.role == key }}>{{ label }}</option>
-      {% endfor %}
-    </select></label></p>
-  <button type="submit">Créer</button>
-</form>
+<section class="card">
+  <h2 class="card-title">Créer un compte</h2>
+  <form method="post" class="form-narrow">
+    <div class="field">
+      <label for="username">Nom d'utilisateur</label>
+      <input class="input" id="username" name="username" value="{{ form.username or '' }}" required>
+    </div>
+    <div class="field">
+      <label for="password">Mot de passe (8 caractères minimum)</label>
+      <input class="input" id="password" name="password" type="password" minlength="8" required>
+    </div>
+    <div class="field">
+      <label for="role">Rôle</label>
+      <select class="select" id="role" name="role">
+        {% for key, label in ROLES.items() %}
+        <option value="{{ key }}" {{ "selected" if form.role == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Créer le compte</button></div>
+  </form>
+</section>
 {% endblock %}

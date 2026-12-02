@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+
+{% block page_title %}Tableau de bord{% endblock %}
+{% block page_subtitle %}
+<p class="subtitle"><span id="subtitle-text">Vue d'ensemble des dernières 24 heures</span> · Dernière mise à jour : <span id="updated">-</span></p>
+{% endblock %}
+{% block page_actions %}
+<div class="btn-group" role="group" aria-label="Période">
+  <button type="button" class="btn btn-secondary period active" data-period="24h" aria-pressed="true">24 heures</button>
+  <button type="button" class="btn btn-secondary period" data-period="7d" aria-pressed="false">7 jours</button>
+  <button type="button" class="btn btn-secondary period" data-period="30d" aria-pressed="false">30 jours</button>
+</div>
+<button type="button" class="btn btn-secondary" id="refresh" title="Actualiser" aria-label="Actualiser"><span class="spinner" style="display:none" id="loading"></span><span id="refresh-icon">↻</span></button>
+{% endblock %}
+
+{% block content %}
+<div id="api-error" class="notice notice-error" role="alert" hidden></div>
+
+<!-- KPI cards -->
+<div class="kpis">
+  <div class="card kpi"><div class="kpi-label">Logs indexés</div><div class="kpi-figure" id="kpi-total">–</div><div class="kpi-legend">depuis le début</div></div>
+  <div class="card kpi"><div class="kpi-label">Alertes critiques</div><div class="kpi-figure is-critical" id="kpi-critical">–</div><div class="kpi-legend period-hint">sur 24 heures</div></div>
+  <div class="card kpi"><div class="kpi-label">Capteurs en erreur</div><div class="kpi-figure" id="kpi-errors">–</div><div class="kpi-legend period-hint">sur 24 heures</div></div>
+  <div class="card kpi"><div class="kpi-label">Température moyenne</div><div class="kpi-figure"><span id="kpi-temp">–</span><span class="unit" id="kpi-temp-unit" hidden> °C</span></div><div class="kpi-legend period-hint">sur 24 heures</div></div>
+  <div class="card kpi"><div class="kpi-label">Fichiers importés</div><div class="kpi-figure" id="kpi-files">–</div><div class="kpi-legend">au total</div></div>
+</div>
+
+<!-- Temperature chart + latest alerts -->
+<div class="dash-top">
+  <section class="card">
+    <h2 class="card-title">Température moyenne par zone</h2>
+    <div class="chart-box"><canvas id="chart-temp"></canvas>
+      <div class="chart-empty">Aucune donnée sur cette période</div></div>
+  </section>
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Dernières alertes</h2>
+      <a class="link-action" href="{{ url_for('search.search') }}?level=WARNING&amp;level=CRITICAL&amp;level=ERROR">Tout voir</a>
+    </div>
+    <ul class="alert-list" id="alert-list"><li class="caption">Chargement…</li></ul>
+  </section>
+</div>
+
+<!-- Other charts -->
+<div class="dash-charts">
+  <section class="card">
+    <h2 class="card-title" id="title-time">Relevés par heure, par niveau</h2>
+    <div class="chart-box"><canvas id="chart-time"></canvas>
+      <div class="chart-empty">Aucune donnée sur cette période</div></div>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Alertes par zone</h2>
+    <div class="chart-box"><canvas id="chart-zone"></canvas>
+      <div class="chart-empty">Aucune donnée sur cette période</div></div>
+  </section>
+  <section class="card">
+    <h2 class="card-title">Capteurs les plus en alerte</h2>
+    <div class="chart-box"><canvas id="chart-sensors"></canvas>
+      <div class="chart-empty">Aucune donnée sur cette période</div></div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  // Design system colors. Levels: light fill + dark outline, like the badges (CRITICAL is solid).
+  const LEVEL_STYLE = {
+    INFO: {bg: "#E3EEF9", fg: "#1D4F86"},
+    WARNING: {bg: "#FDF0DC", fg: "#8A4B06"},
+    ERROR: {bg: "#EFE4F4", fg: "#5F2A70"},
+    CRITICAL: {bg: "#B42318", fg: "#B42318"},
+  };
+  const PRIMARY = "#0B5F7A";
+  const ZONE_COLORS = [PRIMARY, "#2F6B3A", "#5F2A70", "#1D4F86", "#556170"];
+  const THRESHOLD = 26;   // warning threshold shown on the temperature chart (°C)
+  const PERIOD_TEXT = {"24h": "24 heures", "7d": "7 jours", "30d": "30 jours"};
+  const SUBTITLE = {"24h": "Vue d'ensemble des dernières 24 heures", "7d": "Vue d'ensemble des 7 derniers jours",
+                    "30d": "Vue d'ensemble des 30 derniers jours"};
+  const TYPE_LABELS = {temperature: "Température", humidity: "Humidité", co2: "CO₂", light: "Luminosité",
+                       presence: "Présence", electricity: "Électricité", water: "Eau", heating: "Chauffage"};
+  let period = "24h";
+  const charts = {};
+
+  // Small helpers
+  const $ = (id) => document.getElementById(id);
+  const number = (n) => (n === null || n === undefined ? "–" : n.toLocaleString("fr-FR"));
+
+  // Chart.js look: same font as the page, light grid
+  Chart.defaults.font.family = '"IBM Plex Sans", system-ui, sans-serif';
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = "#556170";
+  Chart.defaults.borderColor = "#E8ECF0";
+
+  // "2026-11-20T14:00:00.000Z" -> "20/11 14h" (hourly) or "20/11" (daily), in UTC
+  function label(iso) {
+    const d = new Date(iso);
+    const day = d.toLocaleDateString("fr-FR", {day: "2-digit", month: "2-digit", timeZone: "UTC"});
+    return period === "24h" ? day + " " + String(d.getUTCHours()).padStart(2, "0") + "h" : day;
+  }
+
+  // Draws the text "Seuil d'avertissement 26 °C" above the dashed threshold line
+  const thresholdLabel = {
+    id: "thresholdLabel",
+    afterDatasetsDraw(chart) {
+      const index = chart.data.datasets.findIndex((d) => d.isThreshold);
+      if (index < 0) return;
+      const points = chart.getDatasetMeta(index).data;
+      if (!points.length) return;
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.fillStyle = "#8A4B06";
+      ctx.font = "12px " + Chart.defaults.font.family;
+      ctx.textAlign = "right";
+      ctx.fillText("Seuil d'avertissement " + THRESHOLD + " °C", chart.chartArea.right, points[0].y - 6);
+      ctx.restore();
+    },
+  };
+
+  // Create a chart once, then only update its data
+  function makeChart(id, type, options, plugins) {
+    charts[id] = new Chart($(id), {type: type, data: {labels: [], datasets: []}, plugins: plugins || [], options: Object.assign({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {position: "bottom", labels: {usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 16}},
+        tooltip: {backgroundColor: "#0F1E2B", padding: 10, cornerRadius: 8},
+      },
+    }, options)});
+  }
+
+  function axisTitle(text) { return {display: true, text: text, font: {weight: "500"}}; }
+
+  function createCharts() {
+    makeChart("chart-time", "bar", {scales: {
+      x: {stacked: true, grid: {display: false}, title: axisTitle("Temps (UTC)")},
+      y: {stacked: true, beginAtZero: true, title: axisTitle("Nombre de relevés")},
+    }});
+    makeChart("chart-temp", "line", {
+      interaction: {mode: "index", intersect: false},
+      plugins: {legend: {position: "bottom", labels: {usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 16,
+        filter: (item, data) => !data.datasets[item.datasetIndex].isThreshold}}},
+      scales: {
+        x: {grid: {display: false}, title: axisTitle("Temps (UTC)")},
+        y: {suggestedMax: THRESHOLD + 2, title: axisTitle("Température moyenne (°C)")},
+      },
+    }, [thresholdLabel]);
+    makeChart("chart-zone", "bar", {scales: {
+      x: {stacked: true, grid: {display: false}, title: axisTitle("Zone")},
+      y: {stacked: true, beginAtZero: true, title: axisTitle("Nombre d'alertes")},
+    }});
+    makeChart("chart-sensors", "bar", {indexAxis: "y", plugins: {legend: {display: false}}, scales: {
+      x: {beginAtZero: true, title: axisTitle("Alertes (WARNING + CRITICAL)")},
+      y: {grid: {display: false}, title: axisTitle("Capteur")},
+    }});
+  }
+
+  // Fill a chart and show the "no data" message when it is empty
+  function setChart(id, labels, datasets) {
+    const chart = charts[id];
+    chart.data.labels = labels;
+    chart.data.datasets = datasets;
+    chart.update();
+    $(id).parentElement.querySelector(".chart-empty").style.display = labels.length ? "none" : "flex";
+  }
+
+  function levelDataset(level, data, thickness) {
+    const style = LEVEL_STYLE[level];
+    return {label: level, data: data, backgroundColor: style.bg, borderColor: style.fg, borderWidth: 1,
+            borderRadius: 3, maxBarThickness: thickness};
+  }
+
+  function fill(data) {
+    const k = data.kpis;
+    $("kpi-total").textContent = number(k.total_readings);
+    $("kpi-critical").textContent = number(k.critical_alerts);
+    $("kpi-errors").textContent = number(k.error_readings);
+    $("kpi-temp").textContent = k.avg_temperature === null ? "–" : k.avg_temperature.toLocaleString("fr-FR");
+    $("kpi-temp-unit").hidden = k.avg_temperature === null;
+    $("kpi-files").textContent = number(k.imported_files);
+    document.querySelectorAll(".period-hint").forEach((el) => { el.textContent = "sur " + PERIOD_TEXT[period]; });
+    $("subtitle-text").textContent = SUBTITLE[period];
+
+    // Temperature: one line per zone + dashed warning threshold
+    const zones = [...new Set(data.temp_by_zone_time.flatMap((r) => Object.keys(r.zones)))].sort();
+    const tempLabels = data.temp_by_zone_time.map((r) => label(r.time));
+    const lines = zones.map((zone, i) => ({
+      label: zone, borderColor: ZONE_COLORS[i % ZONE_COLORS.length], backgroundColor: ZONE_COLORS[i % ZONE_COLORS.length],
+      borderWidth: 2, pointRadius: 2, pointHoverRadius: 5, tension: 0.35, spanGaps: true,
+      data: data.temp_by_zone_time.map((r) => (zone in r.zones ? r.zones[zone] : null)),
+    }));
+    lines.push({label: "Seuil d'avertissement " + THRESHOLD + " °C", isThreshold: true, borderColor: "#C2570C", borderWidth: 1.5,
+                borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0, data: tempLabels.map(() => THRESHOLD)});
+    setChart("chart-temp", tempLabels, lines);
+
+    // Readings per hour/day, stacked by level
+    $("title-time").textContent = "Relevés par " + (period === "24h" ? "heure" : "jour") + ", par niveau";
+    setChart("chart-time", data.per_time.map((r) => label(r.time)),
+      ["INFO", "WARNING", "ERROR", "CRITICAL"].map((level) => levelDataset(level, data.per_time.map((r) => r[level]), 36)));
+
+    // Alerts per zone, stacked by level
+    setChart("chart-zone", data.alerts_by_zone.map((r) => r.zone),
+      ["WARNING", "ERROR", "CRITICAL"].map((level) => levelDataset(level, data.alerts_by_zone.map((r) => r[level]), 48)));
+
+    // Top 5 sensors
+    setChart("chart-sensors", data.top_alert_sensors.map((s) => s.sensor_id),
+      [{label: "Alertes", backgroundColor: PRIMARY, borderRadius: 4, maxBarThickness: 26,
+        data: data.top_alert_sensors.map((s) => s.count)}]);
+
+    fillAlerts(data.latest_alerts.slice(0, 6));
+  }
+
+  // "Température 30,8 °C" (or the message for a faulty sensor)
+  function alertTitle(a) {
+    if (a.level === "ERROR" || a.value === null || a.value === undefined) return a.message || "Alerte";
+    return (TYPE_LABELS[a.type] || a.type) + " " + number(a.value) + (a.unit ? " " + a.unit : "");
+  }
+
+  // Latest alerts list (textContent: no HTML injection)
+  function fillAlerts(alerts) {
+    const list = $("alert-list");
+    list.innerHTML = "";
+    if (!alerts.length) {
+      list.innerHTML = '<li class="caption">Aucune alerte.</li>';
+      return;
+    }
+    for (const a of alerts) {
+      const item = document.createElement("li");
+      item.className = "alert-item";
+      const badge = document.createElement("span");
+      badge.className = "badge " + a.level;
+      badge.textContent = a.level;
+      const text = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "alert-title";
+      title.textContent = alertTitle(a);
+      const sub = document.createElement("div");
+      sub.className = "alert-sub";
+      const time = (a.time || "");
+      const place = a.room ? "Salle " + a.zone + "-" + a.room : "Zone " + a.zone;
+      sub.textContent = place + " · " + time.slice(8, 10) + "/" + time.slice(5, 7) + " " + time.slice(11, 16);
+      text.append(title, sub);
+      item.append(badge, text);
+      list.appendChild(item);
+    }
+  }
+
+  async function load() {
+    $("loading").style.display = "inline-block";
+    $("refresh-icon").hidden = true;
+    try {
+      const response = await fetch("{{ url_for('api.dashboard') }}?period=" + period);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      fill(await response.json());
+      $("api-error").hidden = true;
+      $("updated").textContent = new Date().toLocaleTimeString("fr-FR");
+    } catch (error) {
+      $("api-error").textContent = "Impossible de charger les données du tableau de bord. Nouvel essai dans 60 secondes.";
+      $("api-error").hidden = false;
+    }
+    $("loading").style.display = "none";
+    $("refresh-icon").hidden = false;
+  }
+
+  for (const button of document.querySelectorAll(".period")) {
+    button.addEventListener("click", () => {
+      period = button.dataset.period;
+      document.querySelectorAll(".period").forEach((b) => {
+        b.classList.toggle("active", b === button);
+        b.setAttribute("aria-pressed", b === button ? "true" : "false");
+      });
+      load();
+    });
+  }
+  $("refresh").addEventListener("click", load);
+
+  createCharts();
+  load();
+  setInterval(load, 60000);   // refresh every minute
+</script>
+{% endblock %}

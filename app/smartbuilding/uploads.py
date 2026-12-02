@@ -24,23 +24,58 @@ STATUS_LABELS = {
 }
 
 
+# Status pill shown in the pages: (color, short label)
+PILLS = {
+    "en_attente": ("gray", "En attente"),
+    "rejete": ("red", "Rejeté"),
+    "annule": ("gray", "Annulé"),
+    "en_cours": ("blue", "En cours"),
+    "termine": ("green", "Terminé"),
+}
+
+
 def collection():
     return current_app.mongo["smartbuilding"]["uploads"]
+
+
+def sync_status(r):
+    """For a file being ingested: count its lines already in Elasticsearch,
+    and mark it finished when they are all there."""
+    if r["status"] in ("en_cours", "termine"):
+        r["indexed"] = current_app.es.count(
+            index="sensor-logs-*", query={"term": {"source_file": r["stored_name"]}}
+        )["count"]
+        expected = r["total_lines"] - r["invalid_lines"]
+        if r["status"] == "en_cours" and r["indexed"] >= expected:
+            collection().update_one({"_id": r["_id"]}, {"$set": {"status": "termine"}})
+            r["status"] = "termine"
+
+
+def upload_context():
+    """The 5 latest files, for the 'Fichiers importés' card of the upload page."""
+    try:
+        recent = list(collection().find().sort("uploaded_at", -1).limit(5))
+        for r in recent:
+            sync_status(r)
+    except Exception:
+        recent = []   # the card is optional, the upload must still work
+    return {"recent": recent, "pills": PILLS}
 
 
 @bp.route("/upload", methods=["GET", "POST"])
 @role_required("admin")
 def upload():
     if request.method == "GET":
-        return render_template("upload.html")
+        return render_template("upload.html", **upload_context())
 
     file = request.files.get("file")
     if not file or not file.filename:
-        return render_template("upload.html", error="Aucun fichier sélectionné.")
+        return render_template("upload.html", error="Aucun fichier sélectionné.", **upload_context())
     name = secure_filename(file.filename)
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in ALLOWED:
-        return render_template("upload.html", error="Format refusé : seuls les fichiers CSV et JSON sont acceptés.")
+        return render_template("upload.html", error="Format refusé : seuls les fichiers CSV et JSON sont acceptés.",
+                               **upload_context())
 
     os.makedirs(STAGING_DIR, exist_ok=True)
     stored_name = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}_{name}"
@@ -63,8 +98,8 @@ def upload():
     if not report["ok"]:
         os.remove(staging_path)
     record_id = collection().insert_one(record).inserted_id
-    return render_template("preview.html", record=record, record_id=record_id,
-                           report=report, columns=REQUIRED_COLUMNS)
+    return render_template("upload.html", record=record, record_id=record_id, report=report,
+                           columns=REQUIRED_COLUMNS, **upload_context())
 
 
 def normalize_file(staging_path, fmt, final_path):
@@ -117,13 +152,5 @@ def cancel(record_id):
 def files():
     records = list(collection().find().sort("uploaded_at", -1))
     for r in records:
-        if r["status"] in ("en_cours", "termine"):
-            # How many lines of this file are already in Elasticsearch
-            r["indexed"] = current_app.es.count(
-                index="sensor-logs-*", query={"term": {"source_file": r["stored_name"]}}
-            )["count"]
-            expected = r["total_lines"] - r["invalid_lines"]
-            if r["status"] == "en_cours" and r["indexed"] >= expected:
-                collection().update_one({"_id": r["_id"]}, {"$set": {"status": "termine"}})
-                r["status"] = "termine"
-    return render_template("files.html", records=records, labels=STATUS_LABELS)
+        sync_status(r)
+    return render_template("files.html", records=records, labels=STATUS_LABELS, pills=PILLS)

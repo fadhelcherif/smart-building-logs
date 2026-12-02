@@ -1,20 +1,31 @@
 {% extends "base.html" %}
 
+{% block page_title %}Historique des recherches{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Les 20 dernières recherches{% if g.user.role == "admin" %} de tous les utilisateurs{% endif %}.</p>{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{{ url_for('search.search') }}">Nouvelle recherche</a>{% endblock %}
+
 {% block content %}
-<h1>Historique des recherches</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<table>
-  <tr><th>Date (UTC)</th>{% if g.user.role == "admin" %}<th>Utilisateur</th>{% endif %}<th>Critères</th><th>Résultats</th><th></th></tr>
-  {% for e in entries %}
-  <tr>
-    <td>{{ e.date }}</td>
-    {% if g.user.role == "admin" %}<td>{{ e.user }}</td>{% endif %}
-    <td>{{ e.criteria }}</td>
-    <td>{{ e.total }}</td>
-    <td><a href="{{ e.url }}">Relancer</a></td>
-  </tr>
-  {% else %}
-  <tr><td colspan="{{ 5 if g.user.role == 'admin' else 4 }}">Aucune recherche enregistrée.</td></tr>
-  {% endfor %}
-</table>
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+<section class="card card-flush">
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr><th>Date (UTC)</th>{% if g.user.role == "admin" %}<th>Utilisateur</th>{% endif %}<th>Critères</th><th class="num">Résultats</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="mono">{{ e.date }}</td>
+          {% if g.user.role == "admin" %}<td>{{ e.user }}</td>{% endif %}
+          <td>{{ e.criteria }}</td>
+          <td class="num">{{ e.total|fr_number }}</td>
+          <td class="num"><a class="link-action" href="{{ e.url }}">Relancer</a></td>
+        </tr>
+        {% else %}
+        <tr class="empty-row"><td colspan="{{ 5 if g.user.role == 'admin' else 4 }}">Aucune recherche enregistrée.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

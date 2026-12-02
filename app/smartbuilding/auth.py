@@ -117,7 +117,7 @@ def safe_next(target):
     """Accept only a local path, to avoid redirecting to another site."""
     if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
         return target
-    return url_for("search.search")
+    return url_for("index")
 
 
 @bp.route("/login", methods=["GET", "POST"])

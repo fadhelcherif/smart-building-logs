@@ -139,6 +139,27 @@ def build_query(params):
     return {"bool": {"must": must, "filter": filters}}
 
 
+# Severity order, used to sort by level (most severe = highest rank)
+LEVEL_RANK = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 4}
+
+
+def build_sort(params):
+    """Sort order of the results. params may contain 'sort' (date, level, sensor) and 'order' (asc, desc)."""
+    order = "asc" if params.get("order") == "asc" else "desc"
+    sort = params.get("sort", "date")
+    if sort == "level":
+        primary = {"_script": {
+            "type": "number", "order": order,
+            "script": {"lang": "painless", "params": {"rank": LEVEL_RANK},
+                       "source": "doc['level'].size() == 0 ? 0 : params.rank.getOrDefault(doc['level'].value, 0)"},
+        }}
+    elif sort == "sensor":
+        primary = {"sensor_id": {"order": order}}
+    else:
+        return [{"@timestamp": {"order": order}}]
+    return [primary, {"@timestamp": {"order": "desc"}}]   # same value -> newest first
+
+
 def run_search(params):
     """Returns (result, from_cache). Looks in Redis first, then Elasticsearch.
     params contains the filters plus 'page' and (optional) 'size'."""
@@ -151,7 +172,7 @@ def run_search(params):
     response = current_app.es.search(
         index=INDEX,
         query=build_query(params),
-        sort=[{"@timestamp": "desc"}],
+        sort=build_sort(params),
         from_=(params["page"] - 1) * size,
         size=size,
         track_total_hits=True,

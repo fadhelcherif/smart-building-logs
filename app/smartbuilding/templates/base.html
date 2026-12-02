@@ -1,58 +1,101 @@
 <!doctype html>
 <html lang="fr">
-{% block head %}{% endblock %}
 <head>
   <meta charset="utf-8">
-  <title>Smart Building</title>
-  <style>
-        #drop-zone { display: block; border: 2px dashed #9aa8b8; border-radius: 8px; padding: 40px; text-align: center; color: #555; cursor: pointer; margin-bottom: 12px; }
-    #drop-zone.over { background: #e7f1fb; border-color: #1f3a5f; }
-    progress { width: 100%; height: 18px; }
-    td progress { width: 120px; }
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; }
-    nav { background: #1f3a5f; padding: 12px 24px; }
-    nav form { display: inline; }
-    nav .who { float: right; color: #fff; }
-    nav .who button { margin-left: 10px; padding: 4px 12px; background: #3d5f8f; }
-    nav a { color: #fff; margin-right: 20px; text-decoration: none; font-weight: 600; }
-    main { max-width: 1000px; margin: 24px auto; background: #fff; padding: 24px; border-radius: 8px; }
-    table { border-collapse: collapse; width: 100%; font-size: 14px; }
-    th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; }
-    th { background: #eef1f5; }
-    .error { background: #fbebeb; color: #9b1c1c; padding: 10px; border-radius: 6px; }
-    .ok { background: #e5f4e4; color: #1d5c1a; padding: 10px; border-radius: 6px; }
-    button { background: #1f3a5f; color: #fff; border: 0; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
-    button.secondary { background: #888; }
-    .badge { color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #888; }
-    .badge.CRITICAL { background: #c62828; }
-    .badge.WARNING { background: #ef8100; }
-    .badge.ERROR { background: #7b3fa0; }
-    .badge.INFO { background: #888; }
-    .choices label { margin-right: 12px; }
-    .source.cache { color: #1d5c1a; font-weight: 600; }
-    .source.live { color: #1f3a5f; font-weight: 600; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% set page_name = self.page_title()|striptags|trim %}
+  <title>{{ page_name ~ " · " if page_name }}Smart Building</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ CSS_VERSION }}">
+  {% block head %}{% endblock %}
 </head>
 <body>
-  <nav>
-    {% if g.user %}
-      {% if g.user.role == "admin" %}
-      <a href="{{ url_for('uploads.upload') }}">Importer</a>
-      <a href="{{ url_for('uploads.files') }}">Fichiers importés</a>
-      {% endif %}
-      <a href="{{ url_for('search.search') }}">Recherche</a>
-      <a href="{{ url_for('search.history') }}">Historique</a>
-      {% if g.user.role == "admin" %}<a href="{{ url_for('auth.users') }}">Utilisateurs</a>{% endif %}
-      <a href="{{ url_for('kibana.kibana') }}">Tableau de bord Kibana</a>
-      <a href="{{ url_for('api_docs.docs') }}">API</a>
-      <span class="who">
-        {{ g.user.username }} ({{ ROLES[g.user.role] }})
-        <form method="post" action="{{ url_for('auth.logout') }}"><button type="submit">Déconnexion</button></form>
-      </span>
-    {% else %}
-      <strong style="color:#fff">Smart Building</strong>
-    {% endif %}
-  </nav>
-  <main>{% block content %}{% endblock %}</main>
+  {% macro nav_link(endpoints, url, label) %}
+    {% set is_active = request.endpoint in endpoints %}
+    <a class="nav-link{{ ' active' if is_active }}" href="{{ url }}"{% if is_active %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endmacro %}
+
+  <a class="skip-link" href="#main">Aller au contenu</a>
+
+  {% if g.user %}
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <div>
+          <div class="brand-name">Smart Building</div>
+          <div class="brand-sub">Monitoring des logs</div>
+        </div>
+        <button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="sidebar-nav">Menu</button>
+      </div>
+      <nav class="sidebar-nav" id="sidebar-nav" aria-label="Navigation principale">
+        {{ nav_link(['index'], url_for('index'), 'Tableau de bord') }}
+        {% if g.user.role == "admin" %}
+        {{ nav_link(['uploads.upload', 'uploads.confirm', 'uploads.cancel', 'uploads.files'], url_for('uploads.upload'), 'Import de fichiers') }}
+        {% endif %}
+        {{ nav_link(['search.search', 'search.export'], url_for('search.search'), 'Recherche de logs') }}
+        {{ nav_link(['search.history'], url_for('search.history'), 'Historique des recherches') }}
+        {{ nav_link(['kibana.kibana'], url_for('kibana.kibana'), 'Tableau de bord Kibana') }}
+        {{ nav_link(['api_docs.docs'], url_for('api_docs.docs'), 'Documentation API') }}
+        {% if g.user.role == "admin" %}
+        {{ nav_link(['auth.users', 'auth.toggle_user'], url_for('auth.users'), 'Utilisateurs') }}
+        {% endif %}
+      </nav>
+      <div class="sidebar-user">
+        <div class="who">{{ g.user.username }}</div>
+        <div class="role">{{ ROLES[g.user.role] }}</div>
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <button type="submit" class="btn btn-logout" style="width:100%">Déconnexion</button>
+        </form>
+      </div>
+    </aside>
+
+    <div class="content">
+      <main class="main" id="main">
+        {% block page_pre %}{% endblock %}
+        <header class="page-head">
+          <div>
+            <h1>{% block page_title %}{% endblock %}</h1>
+            {% block page_subtitle %}{% endblock %}
+          </div>
+          <div class="page-actions">{% block page_actions %}{% endblock %}</div>
+        </header>
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="site-footer">Smart Building · Mini-projet ELK · {{ YEAR }}</footer>
+    </div>
+  </div>
+  {% else %}
+  <div class="auth-wrap">
+    <div class="auth-brand">
+      <div class="brand-name">Smart Building</div>
+      <div class="brand-sub">Monitoring des logs</div>
+    </div>
+    <main class="auth-box" id="main">
+      <header class="page-head">
+        <div>
+          <h1>{{ self.page_title() }}</h1>
+          {{ self.page_subtitle() }}
+        </div>
+      </header>
+      {{ self.content() }}
+    </main>
+    <div class="auth-foot">Smart Building · Mini-projet ELK · {{ YEAR }}</div>
+  </div>
+  {% endif %}
+
+  <script>
+    // Mobile menu: the sidebar becomes a top bar with a button
+    (function () {
+      var button = document.getElementById("menu-btn");
+      var sidebar = document.getElementById("sidebar");
+      if (!button) return;
+      button.addEventListener("click", function () {
+        var open = sidebar.classList.toggle("open");
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    })();
+  </script>
 </body>
 </html>

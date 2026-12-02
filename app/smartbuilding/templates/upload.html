@@ -1,34 +1,130 @@
 {% extends "base.html" %}
+
+{% block page_title %}Import de fichiers{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Formats acceptés : CSV, JSON · 100 Mo maximum</p>{% endblock %}
+
 {% block content %}
-<h1>Importer un fichier de logs</h1>
-<p>Formats acceptés : CSV ou JSON (un objet JSON par ligne), 100 Mo maximum.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
 
 <form id="upload-form" method="post" enctype="multipart/form-data">
-  <label id="drop-zone" for="file-input">
-    <span id="drop-text">Glissez-déposez un fichier ici ou cliquez pour choisir</span>
+  <div id="drop-zone" class="dropzone">
+    <p class="dz-title">Glissez-déposez un fichier ici</p>
+    <button type="button" class="btn btn-primary" id="browse-btn">Parcourir</button>
     <input id="file-input" type="file" name="file" accept=".csv,.json" hidden>
-  </label>
-  <button type="submit">Analyser le fichier</button>
+    <p class="caption" id="dz-message" role="status" style="margin-top: 12px" hidden></p>
+
+    <div class="dz-progress" id="progress-box" hidden>
+      <div class="progress-meta"><span class="mono" id="file-name"></span><span id="progress-text">0 %</span></div>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+        <div id="progress-bar" style="width: 0%"></div>
+      </div>
+    </div>
+    <div class="dz-actions" id="analyse-box" hidden>
+      <button type="submit" class="btn btn-secondary" id="analyse-btn"><span class="spinner"></span>Analyser le fichier</button>
+    </div>
+  </div>
 </form>
 
-<div id="progress-box" hidden>
-  <progress id="progress-bar" value="0" max="100"></progress>
-  <p id="progress-text">0 %</p>
-</div>
+{% if report %}
+<section class="card" id="preview">
+  <div class="card-head">
+    <h2 class="card-title">Aperçu du fichier</h2>
+    <span class="mono muted">{{ record.original_name }}</span>
+  </div>
+  <p class="caption" style="margin-bottom: 16px">{{ report.total|fr_number }} lignes, dont {{ report.invalid|fr_number }} invalides.</p>
+
+  {% if report.ok %}
+    <div class="notice notice-ok">Le fichier est valide.{% if report.invalid %} Les lignes invalides seront ignorées.{% endif %}</div>
+  {% else %}
+    <div class="notice notice-error" role="alert">Fichier rejeté : {{ report.reason }}</div>
+  {% endif %}
+
+  {% if report.errors %}
+  <h3 style="font-size: 14px; font-weight: 600; margin-bottom: 8px">Premières erreurs</h3>
+  <ul style="margin: 0 0 16px; padding-left: 20px">{% for e in report.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if report.preview %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in report.preview %}
+        <tr>{% for c in columns %}<td class="mono">{{ row.get(c) if row.get(c) is not none else "" }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="form-actions">
+    {% if report.ok %}
+    <form method="post" action="{{ url_for('uploads.cancel', record_id=record_id) }}">
+      <button type="submit" class="btn btn-secondary">Annuler</button>
+    </form>
+    <form method="post" action="{{ url_for('uploads.confirm', record_id=record_id) }}">
+      <button type="submit" class="btn btn-primary">Confirmer l'import</button>
+    </form>
+    {% else %}
+    <a class="btn btn-secondary" href="{{ url_for('uploads.upload') }}">Importer un autre fichier</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if recent %}
+<section class="card">
+  <div class="card-head">
+    <h2 class="card-title">Fichiers importés</h2>
+    <a class="link-action" href="{{ url_for('uploads.files') }}">Voir tous les fichiers</a>
+  </div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Nom</th><th>Date</th><th>Logs</th><th>Statut</th></tr></thead>
+      <tbody>
+        {% for r in recent %}
+        {% set pill = pills[r.status] %}
+        <tr>
+          <td class="mono">{{ r.original_name }}</td>
+          <td>{{ r.uploaded_at.strftime("%d/%m/%Y") }}</td>
+          <td>{{ r.indexed|fr_number if r.status == "termine" else "–" }}</td>
+          <td><span class="pill pill-{{ pill[0] }}">{{ pill[1] }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 <script>
   const form = document.getElementById("upload-form");
   const zone = document.getElementById("drop-zone");
   const input = document.getElementById("file-input");
-  const dropText = document.getElementById("drop-text");
+  const message = document.getElementById("dz-message");
   const box = document.getElementById("progress-box");
   const bar = document.getElementById("progress-bar");
+  const track = document.getElementById("progress-track");
   const text = document.getElementById("progress-text");
+  const fileName = document.getElementById("file-name");
+  const analyseBox = document.getElementById("analyse-box");
+  const analyseBtn = document.getElementById("analyse-btn");
+
+  function setProgress(percent, label) {
+    bar.style.width = percent + "%";
+    track.setAttribute("aria-valuenow", percent);
+    text.textContent = label;
+  }
 
   function showName() {
-    if (input.files.length) dropText.textContent = input.files[0].name;
+    if (!input.files.length) return;
+    message.hidden = true;
+    fileName.textContent = input.files[0].name;
+    setProgress(0, "Prêt à envoyer");
+    box.hidden = false;
+    analyseBox.hidden = false;
   }
+  document.getElementById("browse-btn").addEventListener("click", () => input.click());
   input.addEventListener("change", showName);
 
   // Drag and drop: highlight the zone, then put the dropped file in the input
@@ -49,7 +145,8 @@
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (!input.files.length) {
-      dropText.textContent = "Choisissez d'abord un fichier.";
+      message.textContent = "Choisissez d'abord un fichier.";
+      message.hidden = false;
       return;
     }
     const request = new XMLHttpRequest();
@@ -57,17 +154,20 @@
     request.upload.onprogress = e => {
       if (!e.lengthComputable) return;
       const percent = Math.round(e.loaded / e.total * 100);
-      bar.value = percent;
-      text.textContent = percent + " %";
+      setProgress(percent, percent + " %");
     };
-    request.upload.onload = () => { text.textContent = "Fichier envoyé, analyse en cours..."; };
+    request.upload.onload = () => { setProgress(100, "Fichier envoyé, analyse en cours…"); };
     request.onload = () => {
-      // Flask answers with the preview page (or an error page): show it
+      // Flask answers with the page including the preview (or an error): show it
       document.open();
       document.write(request.responseText);
       document.close();
     };
-    request.onerror = () => { text.textContent = "Erreur réseau, réessayez."; };
+    request.onerror = () => {
+      analyseBtn.classList.remove("is-loading");
+      setProgress(0, "Erreur réseau, réessayez.");
+    };
+    analyseBtn.classList.add("is-loading");
     box.hidden = false;
     request.send(new FormData(form));
   });

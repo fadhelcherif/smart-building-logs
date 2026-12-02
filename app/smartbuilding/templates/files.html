@@ -6,31 +6,47 @@
 {% endif %}
 {% endblock %}
 
+{% block page_title %}Fichiers importés{% endblock %}
+{% block page_subtitle %}
+<p class="subtitle">
+  {% if records|selectattr("status", "equalto", "en_cours")|list %}Ingestion en cours : la page se met à jour toutes les 5 secondes.
+  {% else %}Historique des fichiers envoyés et leur état d'indexation.{% endif %}
+</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{{ url_for('uploads.upload') }}">Importer un fichier</a>{% endblock %}
+
 {% block content %}
-<h1>Fichiers importés</h1>
-{% if records|selectattr("status", "equalto", "en_cours")|list %}
-<p>Ingestion en cours : la page se met à jour toutes les 5 secondes.</p>
-{% endif %}
-<table>
-  <tr><th>Date (UTC)</th><th>Fichier</th><th>Format</th><th>Lignes</th><th>Invalides</th><th>Indexées</th><th>Statut</th></tr>
-  {% for r in records %}
-  <tr>
-    <td>{{ r.uploaded_at.strftime("%d/%m/%Y %H:%M") }}</td>
-    <td>{{ r.original_name }}</td>
-    <td>{{ r.format|upper }}</td>
-    <td>{{ r.total_lines }}</td>
-    <td>{{ r.invalid_lines }}</td>
-    <td>
-      {% if r.indexed is defined %}
-        {% set expected = r.total_lines - r.invalid_lines %}
-        <progress value="{{ r.indexed }}" max="{{ expected }}"></progress><br>
-        {{ r.indexed }} / {{ expected }}
-      {% else %}-{% endif %}
-    </td>
-    <td>{{ labels[r.status] }}{% if r.reason %} ({{ r.reason }}){% endif %}</td>
-  </tr>
-  {% else %}
-  <tr><td colspan="7">Aucun fichier importé.</td></tr>
-  {% endfor %}
-</table>
+<section class="card card-flush">
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Fichier</th><th>Date (UTC)</th><th>Format</th><th class="num">Lignes</th><th class="num">Invalides</th><th>Indexées</th><th>Statut</th></tr></thead>
+      <tbody>
+        {% for r in records %}
+        {% set pill = pills[r.status] %}
+        <tr>
+          <td class="mono">{{ r.original_name }}</td>
+          <td>{{ r.uploaded_at.strftime("%d/%m/%Y %H:%M") }}</td>
+          <td>{{ r.format|upper }}</td>
+          <td class="num">{{ r.total_lines|fr_number }}</td>
+          <td class="num">{{ r.invalid_lines|fr_number }}</td>
+          <td style="min-width: 150px">
+            {% if r.indexed is defined %}
+              {% set expected = r.total_lines - r.invalid_lines %}
+              {% set percent = ([r.indexed / expected * 100, 100]|min)|round|int if expected else 100 %}
+              <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}"><div style="width: {{ percent }}%"></div></div>
+              <div class="caption">{{ r.indexed|fr_number }} / {{ expected|fr_number }}</div>
+            {% else %}–{% endif %}
+          </td>
+          <td>
+            <span class="pill pill-{{ pill[0] }}" title="{{ labels[r.status] }}">{{ pill[1] }}</span>
+            {% if r.reason %}<div class="caption">{{ r.reason }}</div>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row"><td colspan="7">Aucun fichier importé.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

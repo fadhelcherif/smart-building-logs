@@ -1,22 +1,26 @@
 {% extends "base.html" %}
-{% block content %}
-<style>
-  main { max-width: none; margin: 12px; padding: 16px; }
-  .periods { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-  .periods a.btn { background: #eef1f5; color: #1f3a5f; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-weight: 600; margin: 0; }
-  .periods a.btn.active { background: #1f3a5f; color: #fff; }
-  .periods a.open { margin: 0 0 0 auto; color: #1f3a5f; }
-  .kibana-frame { width: 100%; height: 75vh; min-height: 480px; border: 1px solid #ddd; border-radius: 6px; }
-</style>
-<h1>Tableau de bord Kibana</h1>
-<div class="periods">
+
+{% block page_title %}Tableau de bord Kibana{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Tableau de bord Kibana intégré, actualisé toutes les 30 secondes.</p>{% endblock %}
+
+{% block page_actions %}
+<div class="btn-group" role="group" aria-label="Période">
   {% for key, label in periods.items() %}
-  <a class="btn {{ 'active' if key == period }}" href="{{ url_for('kibana.kibana', period=key) }}">{{ label }}</a>
+  <a class="btn btn-secondary {{ 'active' if key == period }}" href="{{ url_for('kibana.kibana', period=key) }}"
+     {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>
   {% endfor %}
-  <a class="open" href="{{ full_url }}" target="_blank" rel="noopener">Ouvrir dans Kibana</a>
 </div>
-<iframe class="kibana-frame" src="{{ embed_url }}" title="Tableau de bord Kibana"></iframe>
+<a class="btn btn-secondary" href="{{ full_url }}" target="_blank" rel="noopener">Ouvrir dans Kibana ↗</a>
+{% endblock %}
+
+{% block content %}
+<section class="card card-flush">
+  <iframe src="{{ embed_url }}" title="Tableau de bord Kibana"
+          style="display: block; width: 100%; height: 75vh; min-height: 480px; border: 0"></iframe>
+</section>
 {% if not kibana_ok %}
-<p class="error">Kibana est injoignable pour le moment. Vérifiez que le service « kibana » est démarré, puis rechargez la page.</p>
+<div class="notice notice-error" role="alert" style="margin-top: 16px">
+  Kibana est injoignable pour le moment. Vérifiez que le service « kibana » est démarré, puis rechargez la page.
+</div>
 {% endif %}
 {% endblock %}

@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import datetime
 
@@ -7,9 +8,10 @@ from pymongo.errors import PyMongoError
 from werkzeug.datastructures import MultiDict
 
 from .openapi import SPEC
-from .searchlib import (PAGE_SIZE, INDEX, build_query, cache_get, cache_key, cache_set,
-                        parse_filters, parse_page, run_search)
+from .searchlib import (PAGE_SIZE, INDEX, allowed, build_query, cache_get, cache_key, cache_set,
+                        parse_filters, parse_page, run_search, sort_zones)
 from .uploads import STATUS_LABELS
+from .validation import LEVELS
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
 docs_bp = Blueprint("api_docs", __name__)
@@ -44,7 +46,7 @@ def handle_mongo_down(error):
 def not_found(error):
     if request.path.startswith("/api/"):
         return jsonify(error="Route introuvable."), 404
-    return error
+    return render_template("404.html"), 404
 
 
 @bp.app_errorhandler(405)
@@ -111,6 +113,18 @@ def logs():
                    from_cache=from_cache, results=result["hits"])
 
 
+@bp.route("/logs/<log_id>")
+def log_detail(log_id):
+    # event_id is a SHA1 (40 hex characters), see the Logstash fingerprint
+    if not re.fullmatch(r"[0-9a-f]{40}", log_id):
+        raise ApiError("Log introuvable.", 404)
+    response = current_app.es.search(index=INDEX, query={"term": {"event_id": log_id}}, size=1)
+    hits = response["hits"]["hits"]
+    if not hits:
+        raise ApiError("Log introuvable.", 404)
+    return jsonify({k: v for k, v in hits[0]["_source"].items() if k != "@version"})
+
+
 @bp.route("/files")
 def files():
     query = {}
@@ -160,6 +174,118 @@ def stats():
         data = clean_stats(response)
         cache_set(key, data)
     return jsonify(from_cache=from_cache, **data)
+
+
+# period -> (start of the period, size of one chart step)
+PERIODS = {"24h": ("now-24h", "1h"), "7d": ("now-7d", "1d"), "30d": ("now-30d", "1d")}
+ALERT_LEVELS = ["WARNING", "CRITICAL", "ERROR"]
+
+
+@bp.route("/dashboard")
+def dashboard():
+    period = request.args.get("period", "24h").strip()
+    if period not in PERIODS:
+        raise ApiError("Période invalide : choisissez 24h, 7d ou 30d.")
+
+    key = cache_key({"endpoint": "dashboard", "period": period})
+    data = cache_get(key)
+    from_cache = data is not None
+    if not from_cache:
+        start, step = PERIODS[period]
+        response = current_app.es.search(
+            index=INDEX, size=10, track_total_hits=False,
+            # The hits are the 10 latest alerts; the aggregations below ignore this query ("global")
+            query={"terms": {"level": ALERT_LEVELS}},
+            sort=[{"@timestamp": "desc"}],
+            aggs={"everything": {"global": {}, "aggs": {"period": {
+                "filter": {"range": {"@timestamp": {"gte": start}}},
+                "aggs": {
+                    "critical": {"filter": {"term": {"level": "CRITICAL"}}},
+                    "errors": {"filter": {"term": {"level": "ERROR"}}},
+                    "temperature": {"filter": {"term": {"type": "temperature"}},
+                                    "aggs": {"avg": {"avg": {"field": "value"}}}},
+                    "per_time": {
+                        "date_histogram": {"field": "@timestamp", "fixed_interval": step, "min_doc_count": 1},
+                        "aggs": {"levels": {"terms": {"field": "level", "size": 4}}},
+                    },
+                    "temp_by_time": {
+                        "filter": {"term": {"type": "temperature"}},
+                        "aggs": {"times": {
+                            "date_histogram": {"field": "@timestamp", "fixed_interval": step, "min_doc_count": 1},
+                            "aggs": {"zones": {"terms": {"field": "zone", "size": 10},
+                                               "aggs": {"avg": {"avg": {"field": "value"}}}}},
+                        }},
+                    },
+                    "alerts": {
+                        "filter": {"terms": {"level": ALERT_LEVELS}},
+                        "aggs": {
+                            "by_zone": {"terms": {"field": "zone", "size": 10},
+                                        "aggs": {"levels": {"terms": {"field": "level", "size": 3}}}},
+                            "top_sensors": {"filter": {"terms": {"level": ["WARNING", "CRITICAL"]}},
+                                            "aggs": {"sensors": {"terms": {"field": "sensor_id", "size": 5}}}},
+                        },
+                    },
+                },
+            }}}},
+        )
+        uploads = current_app.mongo["smartbuilding"]["uploads"].count_documents({"status": "termine"})
+        data = clean_dashboard(response, uploads)
+        cache_set(key, data)
+    return jsonify(from_cache=from_cache, period=period, **data)
+
+
+def clean_dashboard(response, uploads):
+    """Turn the raw Elasticsearch answer into simple JSON for the home page."""
+    everything = response["aggregations"]["everything"]
+    period = everything["period"]
+    avg_temp = period["temperature"]["avg"]["value"]
+
+    per_time = []
+    for b in period["per_time"]["buckets"]:
+        row = {"time": b["key_as_string"], "INFO": 0, "WARNING": 0, "CRITICAL": 0, "ERROR": 0}
+        for level in b["levels"]["buckets"]:
+            if level["key"] in LEVELS:
+                row[level["key"]] = level["doc_count"]
+        per_time.append(row)
+
+    temp_by_zone_time = []
+    for b in period["temp_by_time"]["times"]["buckets"]:
+        zones = {z["key"]: round(z["avg"]["value"], 1) for z in b["zones"]["buckets"]
+                 if allowed("zone", z["key"]) and z["avg"]["value"] is not None}
+        temp_by_zone_time.append({"time": b["key_as_string"], "zones": zones})
+
+    alerts_by_zone = []
+    zone_buckets = {z["key"]: z for z in period["alerts"]["by_zone"]["buckets"] if allowed("zone", z["key"])}
+    for zone in sort_zones(zone_buckets):
+        row = {"zone": zone, "WARNING": 0, "CRITICAL": 0, "ERROR": 0}
+        for level in zone_buckets[zone]["levels"]["buckets"]:
+            row[level["key"]] = level["doc_count"]
+        alerts_by_zone.append(row)
+
+    latest_alerts = []
+    for hit in response["hits"]["hits"]:
+        s = hit["_source"]
+        latest_alerts.append({"time": s.get("@timestamp"), "sensor_id": s.get("sensor_id"),
+                              "zone": s.get("zone"), "room": s.get("room"), "type": s.get("type"),
+                              "value": s.get("value"), "unit": s.get("unit"),
+                              "level": s.get("level"), "message": s.get("message")})
+
+    return {
+        "kpis": {
+            "total_readings": everything["doc_count"],
+            "period_readings": period["doc_count"],
+            "critical_alerts": period["critical"]["doc_count"],
+            "error_readings": period["errors"]["doc_count"],
+            "avg_temperature": round(avg_temp, 1) if avg_temp is not None else None,
+            "imported_files": uploads,
+        },
+        "per_time": per_time,
+        "temp_by_zone_time": temp_by_zone_time,
+        "alerts_by_zone": alerts_by_zone,
+        "top_alert_sensors": [{"sensor_id": b["key"], "count": b["doc_count"]}
+                              for b in period["alerts"]["top_sensors"]["sensors"]["buckets"]],
+        "latest_alerts": latest_alerts,
+    }
 
 
 def clean_stats(response):

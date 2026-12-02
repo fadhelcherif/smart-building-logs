@@ -1,12 +1,22 @@
 {% extends "base.html" %}
 
+{% block page_title %}Connexion{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Accédez à la supervision du bâtiment.</p>{% endblock %}
+
 {% block content %}
-<h1>Connexion</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<form method="post" style="max-width: 320px">
-  <input type="hidden" name="next" value="{{ next_url }}">
-  <p><label>Nom d'utilisateur<br><input name="username" value="{{ username or '' }}" required autofocus style="width: 100%"></label></p>
-  <p><label>Mot de passe<br><input name="password" type="password" required style="width: 100%"></label></p>
-  <button type="submit">Se connecter</button>
-</form>
+<section class="card">
+  {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" class="form-narrow" style="max-width: none">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <div class="field">
+      <label for="username">Nom d'utilisateur</label>
+      <input class="input" id="username" name="username" value="{{ username or '' }}" autocomplete="username" required autofocus>
+    </div>
+    <div class="field">
+      <label for="password">Mot de passe</label>
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-primary" style="width: 100%">Se connecter</button>
+  </form>
+</section>
 {% endblock %}

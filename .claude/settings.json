@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wc -l app/smartbuilding/*.py app/smartbuilding/templates/*.html)"
+    ]
+  }
+}

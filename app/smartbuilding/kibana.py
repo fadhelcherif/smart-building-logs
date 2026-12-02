@@ -7,8 +7,9 @@ from .auth import login_required
 
 bp = Blueprint("kibana", __name__)
 
-# Id read from kibana/dashboard.ndjson (dashboard "Smart Building – Supervision")
-DEFAULT_DASHBOARD_ID = "smart-building-supervision"
+# Id read from kibana/dashboard.ndjson (dashboard "kibana dashboard")
+
+DEFAULT_DASHBOARD_ID = "99973e77-b384-4cfb-b095-a42f4e81396a"
 PERIODS = {"24h": ("24 heures", "now-24h"), "7d": ("7 jours", "now-7d"), "30d": ("30 jours", "now-30d")}
 
 
