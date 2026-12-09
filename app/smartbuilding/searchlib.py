@@ -114,10 +114,33 @@ def parse_page(args, size):
 
 # ---------- Elasticsearch ----------
 
+# Text search: each word must be found in at least one of these fields
+TEXT_TERM_FIELDS = ["sensor_id", "zone", "room", "type", "level", "unit", "source_file"]   # exact value, any case
+TEXT_WILDCARD_FIELDS = ["sensor_id", "room", "source_file"]                                # part of the value
+MAX_WORDS = 10
+MAX_WORD_LENGTH = 100
+
+
+def escape_wildcard(word):
+    """In a wildcard pattern, * and ? are special: the user's characters must stay literal."""
+    return word.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
+
+
+def word_clause(word):
+    """One word matches if ANY field matches (OR between fields)."""
+    should = [{"match": {"message": {"query": word, "operator": "and"}}}]   # full text
+    should += [{"term": {field: {"value": word, "case_insensitive": True}}} for field in TEXT_TERM_FIELDS]
+    pattern = "*" + escape_wildcard(word) + "*"
+    should += [{"wildcard": {field: {"value": pattern, "case_insensitive": True}}} for field in TEXT_WILDCARD_FIELDS]
+    return {"bool": {"should": should, "minimum_should_match": 1}}
+
+
 def build_query(params):
     must, filters = [], []
     if "q" in params:
-        must.append({"match": {"message": params["q"]}})
+        # AND between words: every word must match somewhere
+        for word in params["q"].split()[:MAX_WORDS]:
+            must.append(word_clause(word[:MAX_WORD_LENGTH]))
     for field in MULTI_FIELDS:
         if field in params:
             filters.append({"terms": {field: params[field]}})

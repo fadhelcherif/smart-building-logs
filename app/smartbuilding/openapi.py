@@ -52,7 +52,10 @@ SPEC = {
             "summary": "Rechercher dans les logs",
             "description": "Mêmes filtres que la page de recherche. Résultats triés du plus récent au plus ancien.",
             "parameters": [
-                query_param("q", "Texte libre recherché dans le message.", "seuil"),
+                query_param("q", "Texte libre. Chaque mot doit être trouvé quelque part : dans le message, ou dans le capteur, "
+                                 "la zone, la salle, le type, le niveau, l'unité ou le nom du fichier "
+                                 "(majuscules ignorées ; une partie du capteur, de la salle ou du fichier suffit). "
+                                 "Exemples : `E2 CRITICAL`, `S204`, `capteurs_2026-11`, `seuil`.", "E2 CRITICAL"),
                 multi_param("zone", "Zone", ZONES),
                 multi_param("level", "Niveau", ["INFO", "WARNING", "CRITICAL", "ERROR"]),
                 multi_param("type", "Type de capteur", ["temperature", "humidity", "co2", "light",
@@ -79,6 +82,53 @@ SPEC = {
                 "200": {"description": "Le log.", "content": {"application/json": {"example": {
                     **LOG_EXAMPLE, "event_id": "c3fa538dd2746b6acab15b4e327c4ed17ffc3c01"}}}},
                 "404": error_response("Log introuvable.", "Log introuvable."),
+                **COMMON_ERRORS,
+            },
+        }},
+        "/sensors": {"get": {
+            "summary": "Liste des capteurs",
+            "description": "Tous les capteurs, triés par nombre d'alertes (WARNING, CRITICAL, ERROR) sur les 24 h "
+                           "précédant leur dernier relevé. Statut `offline` : aucun relevé depuis 5 minutes ou plus "
+                           "(règle RM-04). Résultat mis en cache 60 s.",
+            "parameters": [multi_param("zone", "Zone", ZONES),
+                           multi_param("type", "Type de capteur", ["temperature", "humidity", "co2", "light",
+                                                                   "presence", "electricity", "water", "heating"])],
+            "responses": {
+                "200": {"description": "Liste des capteurs.", "content": {"application/json": {"example": {
+                    "from_cache": False, "total": 1, "results": [{
+                        "sensor_id": "TEMP-E2-S204", "type": "temperature", "zone": "E2", "room": "S204", "floor": 2,
+                        "unit": "°C", "last_time": "2026-11-24T16:33:00.000Z", "last_value": 26.1,
+                        "alerts_24h": 12, "status": "offline"}]}}}},
+                "400": error_response("Paramètre invalide.", "Valeur inconnue pour zone : Z9."),
+                **COMMON_ERRORS,
+            },
+        }},
+        "/sensors/{sensor_id}/history": {"get": {
+            "summary": "Historique d'un capteur",
+            "description": "Pour la maintenance préventive : compteurs par niveau, valeurs dans le temps, seuils, "
+                           "périodes hors ligne (24h et 7d seulement : `null` sur 30d) et alertes paginées. "
+                           "La période se termine au dernier relevé du capteur. Résultat mis en cache 60 s.",
+            "parameters": [
+                {"name": "sensor_id", "in": "path", "required": True, "description": "Identifiant du capteur.",
+                 "schema": {"type": "string"}, "example": "PRES-SS-T01"},
+                query_param("period", "Période : 24h (défaut), 7d ou 30d.", "24h", {
+                    "type": "string", "enum": ["24h", "7d", "30d"], "default": "24h"}),
+                query_param("page", "Page des alertes (50 par page, défaut 1).", 1,
+                            {"type": "integer", "minimum": 1, "default": 1}),
+            ],
+            "responses": {
+                "200": {"description": "Historique du capteur.", "content": {"application/json": {"example": {
+                    "from_cache": False, "period": "24h", "from": "2026-11-24T01:59:00Z", "to": "2026-11-25T01:59:00Z",
+                    "sensor": {"sensor_id": "PRES-SS-T01", "type": "presence", "zone": "SS", "room": "T01",
+                               "floor": -1, "unit": "bool"},
+                    "last_reading": {"time": "2026-11-25T01:59:00.000Z", "value": 0.0},
+                    "counts": {"WARNING": 0, "CRITICAL": 0, "ERROR": 0},
+                    "thresholds": None,
+                    "series": [{"time": "2026-11-24T13:10:00.000Z", "value": 1.0}],
+                    "offline_periods": [{"start": "2026-11-24T13:13:00Z", "end": "2026-11-24T13:40:00Z", "minutes": 27}],
+                    "alerts": {"total": 0, "page": 1, "size": 50, "results": []}}}}},
+                "400": error_response("Paramètre invalide.", "Période invalide : choisissez 24h, 7d ou 30d."),
+                "404": error_response("Capteur inconnu.", "Capteur introuvable."),
                 **COMMON_ERRORS,
             },
         }},
@@ -115,11 +165,36 @@ SPEC = {
                 **COMMON_ERRORS,
             },
         }},
+        "/imports": {"get": {
+            "summary": "Métadonnées des fichiers importés (MongoDB)",
+            "description": "Indicateurs, import par jour, répartition par statut et par format, et les 20 derniers fichiers, "
+                           "calculés depuis la collection MongoDB uploads. Par défaut : seulement les imports terminés.",
+            "parameters": [
+                query_param("status", "Statut : termine (défaut), all, en_attente, rejete, annule ou en_cours.", "termine", {"type": "string"}),
+                query_param("format", "Format du fichier, par exemple csv.", "csv", {"type": "string"}),
+                query_param("date_from", "Date d'import minimale (AAAA-MM-JJ).", "2026-11-01", {"type": "string", "format": "date"}),
+                query_param("date_to", "Date d'import maximale (AAAA-MM-JJ), incluse.", "2026-11-30", {"type": "string", "format": "date"}),
+            ],
+            "responses": {
+                "200": {"description": "Métadonnées filtrées.", "content": {"application/json": {"example": {
+                    "filters": {"status": "termine", "format": "", "date_from": "", "date_to": ""},
+                    "kpis": {"files": 12, "lines": 580572, "invalid_lines": 3, "size": 43400000,
+                             "last_import": "2026-11-25T10:00:00Z"},
+                    "per_day": [{"date": "2026-11-25", "files": 2, "lines": 120000, "invalid": 0}],
+                    "by_status": [{"status": "termine", "count": 12}],
+                    "by_format": [{"format": "csv", "count": 12}],
+                    "results": [{"name": "capteurs_2026-11-25.csv", "stored_name": "20261125-100000_capteurs_2026-11-25.csv",
+                                 "format": "csv", "size": 4229662, "uploaded_at": "2026-11-25T10:00:00Z",
+                                 "status": "termine", "total_lines": 57571, "invalid_lines": 0, "reason": None}]}}}},
+                "400": error_response("Paramètre invalide.", "Statut invalide : all, en_attente, rejete, annule, en_cours, termine."),
+                **COMMON_ERRORS,
+            },
+        }},
         "/dashboard": {"get": {
             "summary": "Données de la page d'accueil",
             "description": "Indicateurs (KPI), relevés par niveau dans le temps, température moyenne par zone, "
                            "alertes par zone, capteurs les plus en alerte et dernières alertes. "
-                           "Les KPI portent sur la période, sauf le total des relevés et les fichiers importés. "
+                           "Les KPI portent sur la période, sauf le total des relevés et les métadonnées des fichiers importés (MongoDB : fichiers, lignes, taille, dernier import). "
                            "Résultat mis en cache 60 s.",
             "parameters": [query_param("period", "Période : 24h (défaut), 7d ou 30d.", "24h", {
                 "type": "string", "enum": ["24h", "7d", "30d"], "default": "24h"})],
@@ -127,7 +202,9 @@ SPEC = {
                 "200": {"description": "Données du tableau de bord.", "content": {"application/json": {"example": {
                     "from_cache": False, "period": "24h",
                     "kpis": {"total_readings": 172713, "period_readings": 5760, "critical_alerts": 12,
-                             "error_readings": 3, "avg_temperature": 21.4, "imported_files": 4},
+                             "error_readings": 3, "avg_temperature": 21.4, "imported_files": 4,
+                             "imported_lines": 172500, "invalid_lines": 213, "imported_size": 20860249,
+                             "last_import": "2026-11-24T21:11:59Z"},
                     "per_time": [{"time": "2026-10-28T14:00:00.000Z", "INFO": 230, "WARNING": 8,
                                   "CRITICAL": 2, "ERROR": 0}],
                     "temp_by_zone_time": [{"time": "2026-10-28T14:00:00.000Z", "zones": {"E0": 20.8, "E2": 22.1}}],

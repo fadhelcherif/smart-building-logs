@@ -18,11 +18,9 @@
 
 <!-- KPI cards -->
 <div class="kpis">
-  <div class="card kpi"><div class="kpi-label">Logs indexés</div><div class="kpi-figure" id="kpi-total">–</div><div class="kpi-legend">depuis le début</div></div>
   <div class="card kpi"><div class="kpi-label">Alertes critiques</div><div class="kpi-figure is-critical" id="kpi-critical">–</div><div class="kpi-legend period-hint">sur 24 heures</div></div>
   <div class="card kpi"><div class="kpi-label">Capteurs en erreur</div><div class="kpi-figure" id="kpi-errors">–</div><div class="kpi-legend period-hint">sur 24 heures</div></div>
   <div class="card kpi"><div class="kpi-label">Température moyenne</div><div class="kpi-figure"><span id="kpi-temp">–</span><span class="unit" id="kpi-temp-unit" hidden> °C</span></div><div class="kpi-legend period-hint">sur 24 heures</div></div>
-  <div class="card kpi"><div class="kpi-label">Fichiers importés</div><div class="kpi-figure" id="kpi-files">–</div><div class="kpi-legend">au total</div></div>
 </div>
 
 <!-- Temperature chart + latest alerts -->
@@ -59,6 +57,56 @@
       <div class="chart-empty">Aucune donnée sur cette période</div></div>
   </section>
 </div>
+
+<!-- Imported logs: metadata from MongoDB (2 KPIs, 2 charts, table, filters) -->
+<section class="card" id="imports" style="margin-top: var(--space-5)">
+  <h2 class="card-title">Logs importés et leurs métadonnées</h2>
+  <form id="imports-form" class="form-grid" style="margin-top: 0">
+    <div class="field"><label for="f-status">Statut</label>
+      <select class="select" id="f-status" name="status">
+        <option value="termine">Terminé</option><option value="all">Tous</option><option value="en_cours">En cours</option>
+        <option value="en_attente">En attente</option><option value="rejete">Rejeté</option><option value="annule">Annulé</option>
+      </select></div>
+    <div class="field"><label for="f-format">Format</label>
+      <select class="select" id="f-format" name="format"><option value="">Tous</option><option value="csv">CSV</option><option value="json">JSON</option></select></div>
+    <div class="field"><label for="f-from">Importé du</label><input class="input" type="date" id="f-from" name="date_from"></div>
+    <div class="field"><label for="f-to">au</label><input class="input" type="date" id="f-to" name="date_to"></div>
+    <div class="field" style="justify-content: flex-end">
+      <div class="btn-group"><button type="submit" class="btn btn-primary">Filtrer</button>
+        <button type="button" class="btn btn-secondary" id="f-reset">Réinitialiser</button></div></div>
+  </form>
+  <div id="imports-error" class="notice notice-error" role="alert" hidden style="margin-top: 16px"></div>
+
+  <!-- 2 KPIs -->
+  <div class="dash-charts" style="margin-top: 24px">
+    <div class="card kpi"><div class="kpi-label">Logs importés</div><div class="kpi-figure" id="imp-lines">–</div>
+      <div class="kpi-legend" id="imp-lines-meta"></div></div>
+    <div class="card kpi"><div class="kpi-label">Fichiers importés</div><div class="kpi-figure" id="imp-files">–</div>
+      <div class="kpi-legend" id="imp-files-meta"></div></div>
+  </div>
+
+  <!-- 2 charts -->
+  <div class="dash-charts" style="margin-top: 24px">
+    <section class="card">
+      <h2 class="card-title">Lignes importées par jour</h2>
+      <div class="chart-box"><canvas id="chart-imp-day"></canvas><div class="chart-empty">Aucun import pour ces critères</div></div>
+    </section>
+    <section class="card">
+      <h2 class="card-title">Fichiers par statut</h2>
+      <div class="chart-box"><canvas id="chart-imp-status"></canvas><div class="chart-empty">Aucun import pour ces critères</div></div>
+    </section>
+  </div>
+
+  <!-- Table -->
+  <div class="table-scroll" style="margin-top: 24px">
+    <table class="table">
+      <thead><tr><th>Fichier (nom stocké dessous)</th><th>Format</th><th class="num">Taille</th><th>Date d'import (UTC)</th>
+        <th class="num">Lignes</th><th class="num">Valides</th><th class="num">Invalides</th><th>Statut</th></tr></thead>
+      <tbody id="logs-body"><tr class="empty-row"><td colspan="8">Chargement…</td></tr></tbody>
+    </table>
+  </div>
+  <p class="caption" style="margin-top: 12px">Source : collection MongoDB « uploads » (20 derniers imports du filtre).</p>
+</section>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
@@ -147,7 +195,19 @@
       x: {stacked: true, grid: {display: false}, title: axisTitle("Zone")},
       y: {stacked: true, beginAtZero: true, title: axisTitle("Nombre d'alertes")},
     }});
-    makeChart("chart-sensors", "bar", {indexAxis: "y", plugins: {legend: {display: false}}, scales: {
+    // Click a bar to open the history page of the sensor
+    makeChart("chart-sensors", "bar", {
+      indexAxis: "y",
+      onClick: (event, elements, chart) => {
+        if (elements.length) location.href = "/sensors/" + encodeURIComponent(chart.data.labels[elements[0].index]);
+      },
+      onHover: (event, elements) => { event.native.target.style.cursor = elements.length ? "pointer" : "default"; },
+      plugins: {
+        legend: {display: false},
+        tooltip: {backgroundColor: "#0F1E2B", padding: 10, cornerRadius: 8,
+                  callbacks: {footer: () => "Cliquer pour voir l'historique du capteur"}},
+      },
+      scales: {
       x: {beginAtZero: true, title: axisTitle("Alertes (WARNING + CRITICAL)")},
       y: {grid: {display: false}, title: axisTitle("Capteur")},
     }});
@@ -170,12 +230,10 @@
 
   function fill(data) {
     const k = data.kpis;
-    $("kpi-total").textContent = number(k.total_readings);
     $("kpi-critical").textContent = number(k.critical_alerts);
     $("kpi-errors").textContent = number(k.error_readings);
     $("kpi-temp").textContent = k.avg_temperature === null ? "–" : k.avg_temperature.toLocaleString("fr-FR");
     $("kpi-temp-unit").hidden = k.avg_temperature === null;
-    $("kpi-files").textContent = number(k.imported_files);
     document.querySelectorAll(".period-hint").forEach((el) => { el.textContent = "sur " + PERIOD_TEXT[period]; });
     $("subtitle-text").textContent = SUBTITLE[period];
 
@@ -234,9 +292,13 @@
       title.textContent = alertTitle(a);
       const sub = document.createElement("div");
       sub.className = "alert-sub";
+      // Sensor id (link to its history page) · date and time
+      const sensorLink = document.createElement("a");
+      sensorLink.className = "mono";
+      sensorLink.href = "/sensors/" + encodeURIComponent(a.sensor_id);
+      sensorLink.textContent = a.sensor_id;
       const time = (a.time || "");
-      const place = a.room ? "Salle " + a.zone + "-" + a.room : "Zone " + a.zone;
-      sub.textContent = place + " · " + time.slice(8, 10) + "/" + time.slice(5, 7) + " " + time.slice(11, 16);
+      sub.append(sensorLink, " · " + time.slice(8, 10) + "/" + time.slice(5, 7) + " " + time.slice(11, 16));
       text.append(title, sub);
       item.append(badge, text);
       list.appendChild(item);
@@ -275,5 +337,94 @@
   createCharts();
   load();
   setInterval(load, 60000);   // refresh every minute
+</script>
+
+<script>
+  // Imported logs (MongoDB): KPIs, charts and table, driven by the filter form
+  const IMP_STATUS = {termine: "Terminé", en_cours: "En cours", en_attente: "En attente", rejete: "Rejeté", annule: "Annulé"};
+  const IMP_COLORS = {termine: "#2F6B3A", en_cours: "#0B5F7A", en_attente: "#C2570C", rejete: "#B42318", annule: "#556170"};
+  const fmtMb = (bytes) => (bytes / 1048576).toLocaleString("fr-FR", {maximumFractionDigits: 1});
+  const fmtDate = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
+
+  function impChart(id, type, options) {
+    return new Chart($(id), {type: type, data: {labels: [], datasets: []}, options: Object.assign({
+      responsive: true, maintainAspectRatio: false,
+      plugins: {legend: {position: "bottom", labels: {usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 16}},
+                tooltip: {backgroundColor: "#0F1E2B", padding: 10, cornerRadius: 8}},
+    }, options)});
+  }
+  const impDay = impChart("chart-imp-day", "bar", {scales: {
+    x: {stacked: true, grid: {display: false}, title: axisTitle("Date d'import (UTC)")},
+    y: {stacked: true, beginAtZero: true, title: axisTitle("Lignes")}}});
+  const impStatus = impChart("chart-imp-status", "doughnut", {cutout: "60%"});
+
+  function showImports(data) {
+    const k = data.kpis;
+    $("imp-lines").textContent = number(k.lines);
+    const share = k.lines + k.invalid_lines ? (k.invalid_lines / (k.lines + k.invalid_lines) * 100) : 0;
+    $("imp-lines-meta").textContent = number(k.invalid_lines) + " ligne(s) ignorée(s) · " + share.toLocaleString("fr-FR", {maximumFractionDigits: 2}) + " %";
+    $("imp-files").textContent = number(k.files);
+    $("imp-files-meta").textContent = fmtMb(k.size) + " Mo" + (k.last_import ? " · dernier import le " + fmtDate(k.last_import) : "");
+
+    // Bar chart: valid and ignored lines per day
+    impDay.data.labels = data.per_day.map((d) => fmtDate(d.date));
+    impDay.data.datasets = [
+      {label: "Lignes valides", data: data.per_day.map((d) => d.lines), backgroundColor: "#0B5F7A", maxBarThickness: 48},
+      {label: "Lignes ignorées", data: data.per_day.map((d) => d.invalid), backgroundColor: "#B42318", maxBarThickness: 48},
+    ];
+    impDay.update();
+    impDay.canvas.parentElement.querySelector(".chart-empty").style.display = data.per_day.length ? "none" : "flex";
+
+    // Doughnut: files per status
+    impStatus.data.labels = data.by_status.map((s) => (IMP_STATUS[s.status] || s.status) + " (" + s.count + ")");
+    impStatus.data.datasets = [{data: data.by_status.map((s) => s.count), backgroundColor: data.by_status.map((s) => IMP_COLORS[s.status] || "#556170")}];
+    impStatus.update();
+    impStatus.canvas.parentElement.querySelector(".chart-empty").style.display = data.by_status.length ? "none" : "flex";
+
+    // Table
+    const body = $("logs-body");
+    body.innerHTML = "";
+    data.results.forEach((f) => {
+      const cells = [
+        [f.name, "mono", f.stored_name], [(f.format || "").toUpperCase(), ""], [fmtMb(f.size) + " Mo", "num nowrap"],
+        [f.uploaded_at ? fmtDate(f.uploaded_at) + " " + f.uploaded_at.slice(11, 16) : "–", "mono"],
+        [number(f.total_lines), "num"], [number(f.total_lines - f.invalid_lines), "num"], [number(f.invalid_lines), "num"],
+        [IMP_STATUS[f.status] || f.status, ""],
+      ];
+      const tr = document.createElement("tr");
+      cells.forEach(([text, cls, small]) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (small) {
+          const caption = document.createElement("div");
+          caption.className = "caption";
+          caption.textContent = small;
+          td.appendChild(caption);
+        }
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    if (!data.results.length) body.innerHTML = '<tr class="empty-row"><td colspan="8">Aucun fichier pour ces critères.</td></tr>';
+  }
+
+  async function loadImports() {
+    const box = $("imports-error");
+    try {
+      const response = await fetch("{{ url_for('api.imports') }}?" + new URLSearchParams(new FormData($("imports-form"))));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Erreur " + response.status);
+      box.hidden = true;
+      showImports(data);
+    } catch (error) {
+      box.textContent = "Impossible de charger les imports : " + error.message;
+      box.hidden = false;
+    }
+  }
+  $("imports-form").addEventListener("submit", (e) => { e.preventDefault(); loadImports(); });
+  $("f-reset").addEventListener("click", () => { $("imports-form").reset(); loadImports(); });
+  loadImports();
+  setInterval(loadImports, 60000);
 </script>
 {% endblock %}

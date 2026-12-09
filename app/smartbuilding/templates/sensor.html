@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block page_pre %}<a class="back-link" href="{{ url_for('sensors.sensors') }}">← Tous les capteurs</a>{% endblock %}
+
+{% block page_title %}<span style="font-family: var(--font-mono)">{{ data.sensor.sensor_id }}</span>{% endblock %}
+{% block page_subtitle %}
+<p class="subtitle">
+  {{ data.sensor.type|type_label }} · Zone {{ data.sensor.zone }} · Salle {{ data.sensor.room }}{% if data.sensor.floor is not none %} · Étage {{ data.sensor.floor }}{% endif %}
+  · Dernier relevé : <span class="mono">{{ data.last_reading.time|fr_datetime }}</span> UTC
+  {% if data.last_reading.value is not none %}({{ data.last_reading.value|fr_number }}{{ " " ~ data.sensor.unit if data.sensor.unit }}){% endif %}
+</p>
+{% endblock %}
+{% block page_actions %}
+<div class="btn-group" role="group" aria-label="Période">
+  {% for key, label in periods.items() %}
+  <a class="btn btn-secondary {{ 'active' if key == period }}" href="{{ url_for('sensors.sensor', sensor_id=data.sensor.sensor_id, period=key) }}"
+     {% if key == period %}aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block content %}
+<p class="caption" style="margin: -8px 0 16px">
+  Période : du <span class="mono">{{ data.from|fr_datetime }}</span> au <span class="mono">{{ data.to|fr_datetime }}</span> (UTC),
+  jusqu'au dernier relevé du capteur.
+</p>
+
+<!-- KPI cards -->
+<div class="kpis">
+  <div class="card kpi"><div class="kpi-label">Avertissements</div><div class="kpi-figure">{{ data.counts.WARNING|fr_number }}</div><div class="kpi-legend">relevés WARNING</div></div>
+  <div class="card kpi"><div class="kpi-label">Alertes critiques</div><div class="kpi-figure is-critical">{{ data.counts.CRITICAL|fr_number }}</div><div class="kpi-legend">relevés CRITICAL</div></div>
+  <div class="card kpi"><div class="kpi-label">Pannes</div><div class="kpi-figure">{{ data.counts.ERROR|fr_number }}</div><div class="kpi-legend">relevés ERROR (capteur défectueux)</div></div>
+  <div class="card kpi">
+    <div class="kpi-label">Périodes hors ligne</div>
+    <div class="kpi-figure">{{ data.offline_periods|length if data.offline_periods is not none else "–" }}</div>
+    <div class="kpi-legend">{{ "sans relevé depuis 5 min ou plus" if data.offline_periods is not none else "non calculé sur 30 jours" }}</div>
+  </div>
+</div>
+
+<!-- Value over time -->
+<section class="card">
+  <h2 class="card-title">Valeur au cours du temps{% if data.sensor.unit %} ({{ data.sensor.unit }}){% endif %}</h2>
+  <div class="chart-box"><canvas id="chart-sensor"></canvas></div>
+</section>
+
+<!-- Offline periods -->
+<section class="card">
+  <h2 class="card-title">Périodes hors ligne</h2>
+  {% if data.offline_periods is none %}
+  <div class="notice notice-info" style="margin-bottom: 0">Le calcul des périodes hors ligne est disponible pour 24 heures et 7 jours seulement
+    (un point par minute) : choisissez une de ces périodes.</div>
+  {% elif not data.offline_periods %}
+  <p class="muted">Aucune période hors ligne sur cette période : le capteur a envoyé au moins un relevé toutes les 5 minutes.</p>
+  {% else %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Début (UTC)</th><th>Fin (UTC)</th><th>Durée</th></tr></thead>
+      <tbody>
+        {% for p in data.offline_periods %}
+        <tr><td class="mono">{{ p.start|fr_datetime }}</td><td class="mono">{{ p.end|fr_datetime }}</td><td>{{ p.minutes|fr_duration }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Alerts and failures -->
+<section class="card card-flush" id="alertes">
+  <div class="card-head" style="padding: 24px 24px 0">
+    <h2 class="card-title">Historique des alertes et pannes</h2>
+    <a class="btn btn-secondary" href="{{ export_url }}" download>Exporter en CSV</a>
+  </div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Heure (UTC)</th><th>Niveau</th><th>Valeur</th><th>Message</th></tr></thead>
+      <tbody>
+        {% for a in data.alerts.results %}
+        <tr>
+          <td class="mono">{{ a.time|fr_datetime }}</td>
+          <td><span class="badge {{ a.level }}">{{ a.level }}</span></td>
+          <td>{% if a.value is not none %}{{ a.value|fr_number }} {{ a.unit or "" }}{% else %}–{% endif %}</td>
+          <td>{{ a.message or "–" }}</td>
+        </tr>
+        {% else %}
+        <tr class="empty-row"><td colspan="4">Aucune alerte ni panne sur cette période.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-foot">
+    <span class="caption">{{ data.alerts.total|fr_number }} relevé{{ "s" if data.alerts.total > 1 }} · Page {{ page }} sur {{ total_pages|fr_number }} · {{ data.alerts.size }} par page</span>
+    <div class="btn-group">
+      {% if prev_url %}<a class="btn btn-secondary" href="{{ prev_url }}">Précédent</a>
+      {% else %}<span class="btn btn-secondary is-disabled" aria-disabled="true">Précédent</span>{% endif %}
+      {% if next_url %}<a class="btn btn-secondary" href="{{ next_url }}">Suivant</a>
+      {% else %}<span class="btn btn-secondary is-disabled" aria-disabled="true">Suivant</span>{% endif %}
+    </div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+  const chartData = {{ chart|tojson }};
+  const unit = chartData.unit ? " " + chartData.unit : "";
+
+  Chart.defaults.font.family = '"IBM Plex Sans", system-ui, sans-serif';
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = "#556170";
+  Chart.defaults.borderColor = "#E8ECF0";
+
+  // "2026-11-20T14:05:00.000Z" -> "20/11 14:05" (UTC)
+  const label = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + " " + iso.slice(11, 16);
+  const stepMs = chartData.step_minutes * 60000;
+
+  // Points use their real time as x, so a gap in the readings is a gap on the chart
+  const points = [];
+  chartData.labels.forEach((time, i) => {
+    const x = Date.parse(time);
+    if (points.length && x - points[points.length - 1].x > 2.5 * stepMs) points.push({x: points[points.length - 1].x + stepMs, y: null});
+    points.push({x: x, y: chartData.values[i]});
+  });
+  const first = points[0].x, last = points[points.length - 1].x;
+
+  const datasets = [{
+    label: "Valeur", data: points, borderColor: "#0B5F7A", backgroundColor: "#0B5F7A",
+    borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.2, spanGaps: false,
+  }];
+  // Dashed threshold lines (only for types that have thresholds)
+  if (chartData.thresholds) {
+    const line = (text, value, color) => ({label: text + " " + value + unit, data: [{x: first, y: value}, {x: last, y: value}],
+      borderColor: color, borderWidth: 1.5, borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 0});
+    datasets.push(line("Seuil d'avertissement", chartData.thresholds.warning, "#C2570C"));
+    datasets.push(line("Seuil critique", chartData.thresholds.critical, "#B42318"));
+  }
+
+  new Chart(document.getElementById("chart-sensor"), {
+    type: "line",
+    data: {datasets: datasets},
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: {mode: "nearest", axis: "x", intersect: false},
+      plugins: {
+        legend: {position: "bottom", labels: {usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 16}},
+        tooltip: {backgroundColor: "#0F1E2B", padding: 10, cornerRadius: 8,
+                  callbacks: {title: (items) => label(new Date(items[0].parsed.x).toISOString()) + " UTC"}},
+      },
+      scales: {
+        x: {type: "linear", min: first, max: last, grid: {display: false},
+            ticks: {maxTicksLimit: 8, maxRotation: 0, callback: (value) => label(new Date(value).toISOString())},
+            title: {display: true, text: "Temps (UTC)", font: {weight: "500"}}},
+        y: {suggestedMax: chartData.thresholds ? chartData.thresholds.critical * 1.05 : undefined,
+            title: {display: true, text: "Valeur" + (chartData.unit ? " (" + chartData.unit + ")" : ""), font: {weight: "500"}}},
+      },
+    },
+  });
+</script>
+{% endblock %}

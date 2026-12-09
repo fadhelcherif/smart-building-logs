@@ -7,7 +7,10 @@
   <title>{{ page_name ~ " · " if page_name }}Smart Building</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <!-- Fonts load without blocking the page (system fonts are used until they arrive) -->
+  <link rel="stylesheet" media="print" onload="this.media='all'"
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ CSS_VERSION }}">
   {% block head %}{% endblock %}
 </head>
@@ -35,6 +38,7 @@
         {{ nav_link(['uploads.upload', 'uploads.confirm', 'uploads.cancel', 'uploads.files'], url_for('uploads.upload'), 'Import de fichiers') }}
         {% endif %}
         {{ nav_link(['search.search', 'search.export'], url_for('search.search'), 'Recherche de logs') }}
+        {{ nav_link(['sensors.sensors', 'sensors.sensor'], url_for('sensors.sensors'), 'Capteurs') }}
         {{ nav_link(['search.history'], url_for('search.history'), 'Historique des recherches') }}
         {{ nav_link(['kibana.kibana'], url_for('kibana.kibana'), 'Tableau de bord Kibana') }}
         {{ nav_link(['api_docs.docs'], url_for('api_docs.docs'), 'Documentation API') }}

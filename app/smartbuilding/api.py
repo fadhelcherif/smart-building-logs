@@ -1,17 +1,18 @@
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from elasticsearch import TransportError
 from flask import Blueprint, current_app, g, jsonify, render_template, request
 from pymongo.errors import PyMongoError
 from werkzeug.datastructures import MultiDict
 
+from . import sensorlib
 from .openapi import SPEC
 from .searchlib import (PAGE_SIZE, INDEX, allowed, build_query, cache_get, cache_key, cache_set,
                         parse_filters, parse_page, run_search, sort_zones)
 from .uploads import STATUS_LABELS
-from .validation import LEVELS
+from .validation import LEVELS, SENSOR_ID
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
 docs_bp = Blueprint("api_docs", __name__)
@@ -142,6 +143,63 @@ def files():
     return jsonify(total=len(results), results=results)
 
 
+@bp.route("/imports")
+def imports():
+    """Metadata of the imported files (MongoDB "uploads"), with filters, for the KPIs and charts of the home page."""
+    query = {}
+    status = request.args.get("status", "termine").strip()   # finished imports by default
+    if status != "all":
+        if status not in STATUS_LABELS:
+            raise ApiError("Statut invalide : all, " + ", ".join(STATUS_LABELS) + ".")
+        query["status"] = status
+    file_format = request.args.get("format", "").strip().lower()
+    if file_format:
+        if not re.fullmatch(r"[a-z0-9]{1,10}", file_format):
+            raise ApiError("Format invalide.")
+        query["format"] = file_format
+
+    # Dates (YYYY-MM-DD) filter on the import date; the end date is included
+    dates = {}
+    for name, operator, extra in (("date_from", "$gte", 0), ("date_to", "$lt", 1)):
+        text = request.args.get(name, "").strip()
+        if text:
+            try:
+                dates[operator] = datetime.strptime(text, "%Y-%m-%d") + timedelta(days=extra)
+            except ValueError:
+                raise ApiError(f"La date {name} est invalide (format AAAA-MM-JJ).")
+    if dates:
+        query["uploaded_at"] = dates
+
+    docs = list(current_app.mongo["smartbuilding"]["uploads"].find(query, {"errors": 0}).sort("uploaded_at", -1))
+
+    # Totals and groups, computed in Python (a few dozen documents)
+    lines = sum(d.get("total_lines", 0) - d.get("invalid_lines", 0) for d in docs)
+    invalid = sum(d.get("invalid_lines", 0) for d in docs)
+    per_day, by_status, by_format = {}, {}, {}
+    for d in docs:
+        day = per_day.setdefault(d["uploaded_at"].strftime("%Y-%m-%d"), {"files": 0, "lines": 0, "invalid": 0})
+        day["files"] += 1
+        day["lines"] += d.get("total_lines", 0) - d.get("invalid_lines", 0)
+        day["invalid"] += d.get("invalid_lines", 0)
+        by_status[d.get("status")] = by_status.get(d.get("status"), 0) + 1
+        by_format[d.get("format")] = by_format.get(d.get("format"), 0) + 1
+
+    return jsonify(
+        filters={"status": status, "format": file_format, "date_from": request.args.get("date_from", ""),
+                 "date_to": request.args.get("date_to", "")},
+        kpis={"files": len(docs), "lines": lines, "invalid_lines": invalid,
+              "size": sum(d.get("size", 0) for d in docs),
+              "last_import": iso(docs[0]["uploaded_at"]) if docs else None},
+        per_day=[{"date": day, **values} for day, values in sorted(per_day.items())],
+        by_status=[{"status": key, "count": value} for key, value in by_status.items()],
+        by_format=[{"format": key, "count": value} for key, value in by_format.items()],
+        results=[{"name": d.get("original_name"), "stored_name": d.get("stored_name"), "format": d.get("format"),
+                  "size": d.get("size", 0), "uploaded_at": iso(d.get("uploaded_at")), "status": d.get("status"),
+                  "total_lines": d.get("total_lines", 0), "invalid_lines": d.get("invalid_lines", 0),
+                  "reason": d.get("reason")} for d in docs[:20]],
+    )
+
+
 @bp.route("/stats")
 def stats():
     # Only these three filters are used here
@@ -228,14 +286,20 @@ def dashboard():
                 },
             }}}},
         )
-        uploads = current_app.mongo["smartbuilding"]["uploads"].count_documents({"status": "termine"})
+        # Metadata of the imported files (MongoDB collection "uploads"): count, lines, size, last import
+        uploads = next(current_app.mongo["smartbuilding"]["uploads"].aggregate([
+            {"$match": {"status": "termine"}},
+            {"$group": {"_id": None, "files": {"$sum": 1}, "lines": {"$sum": "$total_lines"},
+                        "invalid": {"$sum": "$invalid_lines"}, "size": {"$sum": "$size"},
+                        "last": {"$max": "$uploaded_at"}}},
+        ]), {})
         data = clean_dashboard(response, uploads)
         cache_set(key, data)
     return jsonify(from_cache=from_cache, period=period, **data)
 
 
 def clean_dashboard(response, uploads):
-    """Turn the raw Elasticsearch answer into simple JSON for the home page."""
+    """Turn the raw Elasticsearch answer (and the MongoDB file totals) into simple JSON for the home page."""
     everything = response["aggregations"]["everything"]
     period = everything["period"]
     avg_temp = period["temperature"]["avg"]["value"]
@@ -277,7 +341,11 @@ def clean_dashboard(response, uploads):
             "critical_alerts": period["critical"]["doc_count"],
             "error_readings": period["errors"]["doc_count"],
             "avg_temperature": round(avg_temp, 1) if avg_temp is not None else None,
-            "imported_files": uploads,
+            "imported_files": uploads.get("files", 0),
+            "imported_lines": uploads.get("lines", 0) - uploads.get("invalid", 0),   # valid lines sent to Logstash
+            "invalid_lines": uploads.get("invalid", 0),
+            "imported_size": uploads.get("size", 0),                                  # bytes
+            "last_import": iso(uploads.get("last")),
         },
         "per_time": per_time,
         "temp_by_zone_time": temp_by_zone_time,
@@ -312,6 +380,31 @@ def clean_stats(response):
                               for b in aggs["top_alert_sensors"]["sensors"]["buckets"]],
         "per_hour": [{"hour": b["key_as_string"], "count": b["doc_count"]} for b in aggs["per_hour"]["buckets"]],
     }
+
+
+@bp.route("/sensors")
+def sensors():
+    # Only zone and type are used as filters here
+    wanted = MultiDict((k, v) for k, v in request.args.items(multi=True) if k in ("zone", "type"))
+    params, errors = parse_filters(wanted, strict=True)
+    check_errors(errors)
+    rows, from_cache = sensorlib.list_sensors(params.get("zone", []), params.get("type", []))
+    return jsonify(from_cache=from_cache, total=len(rows), results=rows)
+
+
+@bp.route("/sensors/<sensor_id>/history")
+def sensor_history(sensor_id):
+    period = request.args.get("period", "24h").strip()
+    if period not in sensorlib.PERIODS:
+        raise ApiError("Période invalide : choisissez 24h, 7d ou 30d.")
+    page, page_errors = parse_page(request.args, sensorlib.ALERTS_PAGE_SIZE)
+    check_errors(page_errors)
+    data, from_cache = (None, False)
+    if SENSOR_ID.match(sensor_id):
+        data, from_cache = sensorlib.sensor_history(sensor_id, period, page)
+    if data is None:
+        raise ApiError("Capteur introuvable.", 404)
+    return jsonify(from_cache=from_cache, **data)
 
 
 # ---------- Documentation ----------

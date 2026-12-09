@@ -34,7 +34,7 @@
   <section class="card">
     <div class="field">
       <label for="q">Rechercher</label>
-      <input class="input" id="q" type="text" name="q" value="{{ params.q or '' }}" placeholder="ex. surchauffe, seuil, CO2…">
+      <input class="input" id="q" type="text" name="q" value="{{ params.q or '' }}" placeholder="ex. TEMP-E2-S204, E2 CRITICAL, surchauffe…">
     </div>
 
     <div class="form-grid">
@@ -133,7 +133,7 @@
           <tr data-id="{{ h.event_id or '' }}">
             <td class="mono" title="{{ h.full_time }} UTC">{{ h.time_label }}</td>
             <td><span class="badge {{ h.level }}">{{ h.level }}</span></td>
-            <td class="mono">{{ h.sensor_id }}</td>
+            <td class="mono"><a href="{{ url_for('sensors.sensor', sensor_id=h.sensor_id) }}">{{ h.sensor_id }}</a></td>
             <td>{% if h.value is not none %}{{ h.value|fr_number }} {{ h.unit or '' }}{% else %}–{% endif %}</td>
             <td class="num"><button type="button" class="btn btn-secondary detail-btn" data-id="{{ h.event_id or '' }}"
               {% if not h.event_id %}disabled{% endif %}>Détail</button></td>
@@ -201,9 +201,13 @@
     badge.textContent = log.level;
     const value = log.value === null || log.value === undefined
       ? "–" : log.value.toLocaleString("fr-FR") + (log.unit ? " " + log.unit : "");
+    // The sensor id links to its history page
+    const sensorLink = document.createElement("a");
+    sensorLink.href = "/sensors/" + encodeURIComponent(log.sensor_id);
+    sensorLink.textContent = log.sensor_id;
     const lines = [
       row("Date", dateText(log["@timestamp"]), true),
-      row("Capteur", log.sensor_id, true),
+      row("Capteur", sensorLink, true),
       row("Type", TYPE_LABELS[log.type] || log.type),
       row("Valeur", value),
       row("Niveau", badge),

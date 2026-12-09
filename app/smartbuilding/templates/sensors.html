@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block page_title %}Capteurs{% endblock %}
+{% block page_subtitle %}<p class="subtitle">{{ sensors|length }} capteur{{ "s" if sensors|length > 1 }} · triés par nombre d'alertes</p>{% endblock %}
+
+{% block content %}
+{% for message in errors %}
+<div class="notice notice-error" role="alert">{{ message }}</div>
+{% endfor %}
+
+<form method="get" action="{{ url_for('sensors.sensors') }}" class="card" style="margin-bottom: 24px">
+  <div class="form-grid" style="margin-top: 0">
+    <div class="field">
+      <label for="zone">Zone</label>
+      <select class="select" id="zone" name="zone">
+        <option value="">Toutes</option>
+        {% for value in choices.zone %}<option value="{{ value }}" {{ "selected" if value == zone }}>{{ value }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="type">Type</label>
+      <select class="select" id="type" name="type">
+        <option value="">Tous</option>
+        {% for value in choices.type %}<option value="{{ value }}" {{ "selected" if value == type }}>{{ value|type_label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="justify-content: flex-end">
+      <div class="btn-group">
+        <button type="submit" class="btn btn-primary">Filtrer</button>
+        <a class="btn btn-secondary" href="{{ url_for('sensors.sensors') }}">Réinitialiser</a>
+      </div>
+    </div>
+  </div>
+</form>
+
+<section class="card card-flush">
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr><th>Capteur</th><th>Type</th><th>Zone</th><th>Salle</th><th>Dernier relevé (UTC)</th><th class="num">Alertes (24 h)</th><th>Statut</th></tr>
+      </thead>
+      <tbody>
+        {% for s in sensors %}
+        <tr>
+          <td class="mono"><a href="{{ url_for('sensors.sensor', sensor_id=s.sensor_id) }}">{{ s.sensor_id }}</a></td>
+          <td>{{ s.type|type_label }}</td>
+          <td>{{ s.zone }}</td>
+          <td class="mono">{{ s.room }}</td>
+          <td class="mono">{{ s.last_time|fr_datetime }}</td>
+          <td class="num"><strong>{{ s.alerts_24h|fr_number }}</strong></td>
+          <td>
+            {% if s.status == "online" %}<span class="pill pill-green">En ligne</span>
+            {% else %}<span class="pill pill-red">Hors ligne</span>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row"><td colspan="7">Aucun capteur pour ces critères.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<p class="caption" style="margin-top: 12px">
+  Alertes : relevés WARNING, CRITICAL et ERROR des 24 h qui précèdent le dernier relevé de chaque capteur.
+  Hors ligne : aucun relevé depuis au moins 5 minutes.
+</p>
+{% endblock %}

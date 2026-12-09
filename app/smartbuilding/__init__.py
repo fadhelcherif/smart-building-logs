@@ -60,6 +60,9 @@ def create_app():
     from .kibana import bp as kibana_bp
     app.register_blueprint(kibana_bp)
 
+    from .sensors import bp as sensors_bp
+    app.register_blueprint(sensors_bp)
+
     @app.errorhandler(413)
     def too_large(error):
         return render_template("upload.html", error="Fichier trop volumineux : 100 Mo maximum."), 413
@@ -82,5 +85,23 @@ def create_app():
             return "–"
         text = f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else f"{value:,}"
         return text.replace(",", " ").replace(".", ",")
+
+    @app.template_filter("fr_datetime")
+    def fr_datetime(value, seconds=False):
+        """'2026-11-24T14:49:00.000Z' -> '24/11/2026 14:49' (UTC)."""
+        if not value:
+            return "–"
+        text = f"{value[8:10]}/{value[5:7]}/{value[0:4]} {value[11:16]}"
+        return text + value[16:19] if seconds else text
+
+    @app.template_filter("fr_duration")
+    def fr_duration(minutes):
+        """27 -> '27 min', 65 -> '1 h 05'."""
+        return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d}"
+
+    @app.template_filter("type_label")
+    def type_label(value):
+        from .sensorlib import TYPE_LABELS
+        return TYPE_LABELS.get(value, value)
 
     return app

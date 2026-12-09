@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block page_title %}Page introuvable{% endblock %}
-{% block page_subtitle %}<p class="subtitle">Erreur 404</p>{% endblock %}
+{% block page_title %}{{ title or "Page introuvable" }}{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Erreur {{ status or 404 }}</p>{% endblock %}
 
 {% block content %}
 <section class="card">
-  <p style="margin-bottom: 16px">La page demandée n'existe pas ou a été déplacée.</p>
+  <p style="margin-bottom: 16px">{{ message or "La page demandée n'existe pas ou a été déplacée." }}</p>
   <a class="btn btn-primary" href="{{ url_for('index') }}">{{ "Retour au tableau de bord" if g.user else "Aller à la connexion" }}</a>
 </section>
 {% endblock %}
