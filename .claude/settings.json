@@ -10,7 +10,9 @@
       "Bash(sed -n '/Controls/,/WebSocket with/p' app/smartbuilding/static/js/live.js)",
       "Bash(python -c \"import ast;ast.parse\\(open\\('app/smartbuilding/live.py',encoding='utf-8'\\).read\\(\\)\\)\")",
       "Bash(BUILDX_BAKE_ENTITLEMENTS_FS=0 docker compose up -d --build flask)",
-      "Bash(timeout 100 node ws.js)"
+      "Bash(timeout 100 node ws.js)",
+      "Bash(find /c/Users/fadhe -maxdepth 6 \\\\\\( -iname \"5-alertes*\" -o -iname \"6-design-system*\" \\\\\\) -not -path \"*/AppData/*\" 2>/dev/null | head; cd /c/Users/fadhe/smart-building-logs; sed -n 110,175p app/smartbuilding/static/css/app.css; sed -n 186,200p app/smartbuilding/static/css/app.css; cat app/smartbuilding/templates/users.html; sed -n 140,215p app/smartbuilding/openapi.py | head -20; grep -n '\"/files\"' -B2 -A8 app/smartbuilding/openapi.py)",
+      "Read(//c/Users/fadhe/**)"
     ]
   }
 }

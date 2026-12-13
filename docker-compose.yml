@@ -223,6 +223,28 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+  # Checks the alert rules on the live readings every ALERT_CHECK_SECONDS (same image as flask)
+  alert-worker:
+    build: ./app
+    container_name: sb-alert-worker
+    command: ["python", "-m", "smartbuilding.alert_worker"]
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - MONGO_URL=mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=${SECRET_KEY}
+      - ALERT_CHECK_SECONDS=${ALERT_CHECK_SECONDS:-30}
+    networks:
+      - smartbuilding-net
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 networks:
   smartbuilding-net:
 

@@ -8,6 +8,7 @@ from pymongo.errors import PyMongoError
 from werkzeug.datastructures import MultiDict
 
 from . import sensorlib
+from .alerts import SEVERITIES, STATUSES, alerts_collection, rules_collection
 from .openapi import SPEC
 from .searchlib import (PAGE_SIZE, INDEX, allowed, build_query, cache_get, cache_key, cache_set,
                         parse_filters, parse_page, run_search, sort_zones)
@@ -199,6 +200,63 @@ def imports():
                   "total_lines": d.get("total_lines", 0), "invalid_lines": d.get("invalid_lines", 0),
                   "reason": d.get("reason")} for d in docs[:20]],
     )
+
+
+@bp.route("/alert-rules")
+def alert_rules():
+    query = {}
+    enabled = request.args.get("enabled", "").strip().lower()
+    if enabled:
+        if enabled not in ("true", "false"):
+            raise ApiError("Le paramètre enabled doit valoir true ou false.")
+        query["enabled"] = enabled == "true"
+
+    results = []
+    for doc in rules_collection().find(query).sort("created_at", 1):
+        doc["id"] = str(doc.pop("_id"))
+        results.append({key: iso(value) for key, value in doc.items()})
+    return jsonify(total=len(results), results=results)
+
+
+def to_json(value):
+    """MongoDB documents contain dates, also inside lists (comments)."""
+    if isinstance(value, list):
+        return [to_json(item) for item in value]
+    if isinstance(value, dict):
+        return {key: to_json(item) for key, item in value.items()}
+    return iso(value)
+
+
+@bp.route("/alerts")
+def alerts():
+    errors = []
+    query = {}
+    for name, choices in (("status", list(STATUSES)), ("severity", SEVERITIES)):
+        value = request.args.get(name, "").strip()
+        if value:
+            if value not in choices:
+                errors.append(f"Le paramètre {name} doit valoir : " + ", ".join(choices) + ".")
+            query[name] = value
+    sensor_id = request.args.get("sensor_id", "").strip().upper()
+    if sensor_id:
+        if not SENSOR_ID.match(sensor_id):
+            errors.append("Identifiant de capteur invalide.")
+        query["sensor_id"] = sensor_id
+
+    size_text = request.args.get("size", str(PAGE_SIZE)).strip()
+    size = int(size_text) if size_text.isdigit() else 0
+    if not 1 <= size <= MAX_SIZE:
+        errors.append(f"Le paramètre size doit être un nombre entre 1 et {MAX_SIZE}.")
+        size = PAGE_SIZE
+    page, page_errors = parse_page(request.args, size)
+    check_errors(errors + page_errors)
+
+    results = []
+    found = alerts_collection().find(query).sort("triggered_at", -1).skip((page - 1) * size).limit(size)
+    for doc in found:
+        doc["id"] = str(doc.pop("_id"))
+        results.append(to_json(doc))
+    return jsonify(total=alerts_collection().count_documents(query), page=page, size=size, results=results)
 
 
 @bp.route("/stats")

@@ -1,0 +1,52 @@
+{# Table of alerts: included by alerts.html and refreshed every 15 s from /alerts/list #}
+<div data-active="{{ active_count }}">
+  <div class="table-scroll">
+    <table class="table alert-table">
+      <thead><tr><th>Gravité</th><th>Alerte</th><th>Lieu</th><th>Heure (UTC)</th><th>Statut</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for a in alerts %}
+        <tr>
+          <td><span class="badge {{ a.severity }}">{{ a.severity }}</span></td>
+          <td>
+            <strong>{{ a.message }}</strong>
+            <div class="caption">Règle « {{ a.rule_name }} »
+              {%- if a.acknowledged_by %} · acquittée par {{ a.acknowledged_by }} le {{ a.acknowledged_at.strftime("%d/%m à %H:%M") }}{% endif %}
+              {%- if a.resolved_by %} · résolue par {{ a.resolved_by }} le {{ a.resolved_at.strftime("%d/%m à %H:%M") }}{% endif %}</div>
+            {% for c in a.comments %}<div class="caption">{{ c.user }} : « {{ c.text }} »</div>{% endfor %}
+          </td>
+          <td>
+            {% if a.sensor_id %}<a href="{{ url_for('sensors.sensor', sensor_id=a.sensor_id) }}">{{ a.zone }} · Salle {{ a.room }}</a>
+            <div class="caption mono">{{ a.sensor_id }}</div>
+            {% else %}Tout le bâtiment{% endif %}
+          </td>
+          <td class="mono">{{ a.triggered_at.strftime("%d/%m %H:%M") }}</td>
+          <td><span class="pill {{ pills[a.status] }}">{{ statuses[a.status] }}</span></td>
+          <td>
+            {% if a.status != "resolue" %}
+            <form method="post" class="alert-actions">
+              <input type="hidden" name="next" value="{{ back }}">
+              <input class="input" name="comment" maxlength="300" placeholder="Commentaire (facultatif)" aria-label="Commentaire">
+              <div class="btn-group">
+                {% if a.status == "active" %}<button type="submit" class="btn btn-secondary" formaction="{{ url_for('alerts.acknowledge_alert', alert_id=a._id) }}">Acquitter</button>{% endif %}
+                <button type="submit" class="btn btn-primary" formaction="{{ url_for('alerts.resolve_alert', alert_id=a._id) }}">Résoudre</button>
+              </div>
+            </form>
+            {% else %}–{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row"><td colspan="6">Aucune alerte pour ces critères.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-foot">
+    <span class="caption">{{ total }} alerte{{ "s" if total > 1 }} · Page {{ page }} sur {{ pages }} · 50 par page</span>
+    <div class="btn-group">
+      {% if page > 1 %}<a class="btn btn-secondary" href="{{ url_for('alerts.alerts', page=page - 1, **filters) }}">Précédent</a>
+      {% else %}<span class="btn btn-secondary is-disabled" aria-disabled="true">Précédent</span>{% endif %}
+      {% if page < pages %}<a class="btn btn-secondary" href="{{ url_for('alerts.alerts', page=page + 1, **filters) }}">Suivant</a>
+      {% else %}<span class="btn btn-secondary is-disabled" aria-disabled="true">Suivant</span>{% endif %}
+    </div>
+  </div>
+</div>

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block page_title %}Alertes{% endblock %}
+{% block page_subtitle %}<p class="subtitle" id="active-subtitle">{{ active_count }} alerte{{ "s" if active_count > 1 }} active{{ "s" if active_count > 1 }}</p>{% endblock %}
+
+{% block content %}
+<section class="card card-flush">
+  <div class="card-head alert-head">
+    <h2 class="card-title">Liste des alertes</h2>
+    <form method="get" action="{{ url_for('alerts.alerts') }}" class="alert-filters">
+      <label>Statut
+        <select class="select" name="status">
+          <option value="">Actives et acquittées</option>
+          {% for key, label in statuses.items() %}<option value="{{ key }}" {{ "selected" if status == key }}>{{ label }}s</option>{% endfor %}
+          <option value="all" {{ "selected" if status == "all" }}>Toutes</option>
+        </select></label>
+      <label>Gravité
+        <select class="select" name="severity">
+          <option value="">Toutes</option>
+          {% for s in severities %}<option value="{{ s }}" {{ "selected" if severity == s }}>{{ s }}</option>{% endfor %}
+        </select></label>
+      <button type="submit" class="btn btn-secondary">Filtrer</button>
+      {% if status == "resolue" %}<a class="link-action" href="{{ url_for('alerts.alerts') }}">Alertes ouvertes</a>
+      {% else %}<a class="link-action" href="{{ url_for('alerts.alerts', status='resolue') }}">Historique</a>{% endif %}
+    </form>
+  </div>
+  <div id="alert-list">{% include "_alert_list.html" %}</div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2 class="card-title">Règles d'alerte</h2>
+    {% if g.user.role == "admin" %}<a class="btn btn-primary" href="{{ url_for('alerts.new_rule') }}">+ Nouvelle règle</a>{% endif %}
+  </div>
+
+  <ul class="rule-list">
+    {% for rule in rules %}
+    <li class="rule">
+      <div class="rule-text">
+        <strong>{{ rule.name }}</strong> · {{ rule.condition }}
+        {% if rule.sensor_id %} · <a class="mono" href="{{ url_for('sensors.sensor', sensor_id=rule.sensor_id) }}">{{ rule.sensor_id }}</a>
+        {% elif rule.zone %} · zone {{ rule.zone }}{% endif %}
+        <span class="badge {{ rule.severity }}">{{ rule.severity }}</span>
+        {% if not rule.enabled %}<span class="pill pill-gray">Inactive</span>{% endif %}
+      </div>
+      <div class="rule-side">
+        <span class="muted">{{ rule.channels_text }}</span>
+        {% if g.user.role == "admin" %}
+        <div class="btn-group">
+          <a class="btn btn-secondary" href="{{ url_for('alerts.edit_rule', rule_id=rule._id) }}">Modifier</a>
+          <form method="post" action="{{ url_for('alerts.toggle_rule', rule_id=rule._id) }}">
+            <button type="submit" class="btn btn-secondary">{{ "Désactiver" if rule.enabled else "Activer" }}</button>
+          </form>
+          <a class="btn btn-secondary btn-delete" href="{{ url_for('alerts.delete_rule', rule_id=rule._id) }}">Supprimer</a>
+        </div>
+        {% endif %}
+      </div>
+    </li>
+    {% else %}
+    <li class="muted">Aucune règle d'alerte.</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<script>
+  // Refresh the list every 15 seconds, without losing a comment being typed
+  const list = document.getElementById("alert-list");
+  async function refresh() {
+    const typing = list.contains(document.activeElement) ||
+                   [...list.querySelectorAll("input[name=comment]")].some((input) => input.value);
+    if (typing) return;
+    try {
+      const response = await fetch("{{ url_for('alerts.alerts_list') }}" + location.search);
+      if (response.redirected) return location.reload();     // session expired: go to the login page
+      if (!response.ok) return;
+      list.innerHTML = await response.text();
+      const count = Number(list.firstElementChild.dataset.active);
+      const plural = count > 1 ? "s" : "";
+      document.getElementById("active-subtitle").textContent = count + " alerte" + plural + " active" + plural;
+      const badge = document.getElementById("nav-alerts");
+      badge.textContent = count;
+      badge.hidden = !count;
+    } catch (error) { /* server unreachable: keep the current list */ }
+  }
+  setInterval(refresh, 15000);
+</script>
+{% endblock %}

@@ -63,6 +63,10 @@ def create_app():
     from .sensors import bp as sensors_bp
     app.register_blueprint(sensors_bp)
 
+    from .alerts import bp as alerts_bp, init_alerts
+    app.register_blueprint(alerts_bp)
+    init_alerts(app)   # unique rule name + 3 default rules
+
     from .live import init_live
     init_live(app)
 

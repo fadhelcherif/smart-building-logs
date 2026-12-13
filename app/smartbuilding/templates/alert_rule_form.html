@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block page_pre %}<a class="back-link" href="{{ url_for('alerts.alerts') }}">← Toutes les règles</a>{% endblock %}
+{% block page_title %}{{ "Modifier la règle" if rule else "Nouvelle règle" }}{% endblock %}
+
+{% block content %}
+{% if errors %}
+<div class="notice notice-error" role="alert">
+  {% for message in errors %}<div>{{ message }}</div>{% endfor %}
+</div>
+{% endif %}
+
+{# novalidate: the server checks everything and answers with French messages #}
+<form method="post" class="card" novalidate>
+  <div class="form-grid" style="margin-top: 0">
+    <div class="field">
+      <label for="name">Nom</label>
+      <input class="input" id="name" name="name" value="{{ values.name or '' }}">
+    </div>
+    <div class="field">
+      <label for="kind">Type de règle</label>
+      <select class="select" id="kind" name="kind">
+        {% for key, label in kinds.items() %}<option value="{{ key }}" {{ "selected" if values.kind == key }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field span-all">
+      <label for="description">Description (facultative)</label>
+      <input class="input" id="description" name="description" value="{{ values.description or '' }}">
+    </div>
+    <div class="field">
+      <label for="sensor_type">Type de capteur</label>
+      <select class="select" id="sensor_type" name="sensor_type">
+        <option value="">Tous (hors ligne uniquement)</option>
+        {% for key, label in types.items() %}<option value="{{ key }}" data-unit="{{ units[key] }}" {{ "selected" if values.sensor_type == key }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field only-seuil">
+      <label for="operator">Condition</label>
+      <select class="select" id="operator" name="operator">
+        {% for op in operators %}<option value="{{ op }}" {{ "selected" if values.operator == op }}>{{ "supérieur à (>)" if op == ">" else "inférieur à (<)" }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field only-seuil">
+      <label for="threshold">Seuil <span class="muted" id="unit"></span></label>
+      <input class="input" id="threshold" name="threshold" inputmode="decimal" value="{{ values.threshold or '' }}">
+    </div>
+    <div class="field">
+      <label for="window_minutes">Durée (1 à 60 min)</label>
+      <input class="input" id="window_minutes" name="window_minutes" type="number" min="1" max="60" value="{{ values.window_minutes or '' }}">
+    </div>
+    <div class="field">
+      <label for="zone">Zone (facultative)</label>
+      <select class="select" id="zone" name="zone">
+        <option value="">Toutes</option>
+        {% for z in zones %}<option value="{{ z }}" {{ "selected" if values.zone == z }}>{{ z }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="sensor_id">Capteur (facultatif)</label>
+      <input class="input" id="sensor_id" name="sensor_id" placeholder="ex. TEMP-E2-S204" value="{{ values.sensor_id or '' }}">
+    </div>
+    <div class="field">
+      <label for="severity">Gravité</label>
+      <select class="select" id="severity" name="severity">
+        {% for s in severities %}<option value="{{ s }}" {{ "selected" if values.severity == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="cooldown_minutes">Délai entre deux alertes (1 à 1440 min)</label>
+      <input class="input" id="cooldown_minutes" name="cooldown_minutes" type="number" min="1" max="1440" value="{{ values.cooldown_minutes or '' }}">
+    </div>
+    <fieldset class="field">
+      <legend>Canaux</legend>
+      <div class="chips">
+        {% for key, label in channels.items() %}
+        <label class="chip"><input type="checkbox" name="channels" value="{{ key }}" {{ "checked" if key in values.channels }}> {{ label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="field">
+      <span class="label">État</span>
+      <div class="chips"><label class="chip"><input type="checkbox" name="enabled" {{ "checked" if values.enabled }}> Règle active</label></div>
+    </div>
+  </div>
+  <div class="form-actions">
+    <a class="btn btn-secondary" href="{{ url_for('alerts.alerts') }}">Annuler</a>
+    <button type="submit" class="btn btn-primary">{{ "Enregistrer" if rule else "Créer la règle" }}</button>
+  </div>
+</form>
+
+<script>
+  // Show the operator and threshold only for "seuil" rules, and the unit of the sensor type
+  const kind = document.getElementById("kind");
+  const type = document.getElementById("sensor_type");
+  function update() {
+    document.querySelectorAll(".only-seuil").forEach((el) => { el.hidden = kind.value !== "seuil"; });
+    const unit = type.options[type.selectedIndex].dataset.unit;
+    document.getElementById("unit").textContent = unit ? "(" + unit + ")" : "";
+  }
+  kind.addEventListener("change", update);
+  type.addEventListener("change", update);
+  update();
+</script>
+{% endblock %}

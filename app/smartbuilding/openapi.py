@@ -148,6 +148,51 @@ SPEC = {
                 **COMMON_ERRORS,
             },
         }},
+        "/alerts": {"get": {
+            "summary": "Lister les alertes",
+            "description": "Alertes créées par le worker (collection MongoDB `alerts`), de la plus récente à la plus ancienne. "
+                           "Lecture seule : l'acquittement et la résolution se font sur la page /alerts.",
+            "parameters": [
+                query_param("status", "Filtrer par statut.", "active", {"type": "string", "enum": ["active", "acquittee", "resolue"]}),
+                query_param("severity", "Filtrer par gravité.", "CRITICAL", {"type": "string", "enum": ["WARNING", "CRITICAL"]}),
+                query_param("sensor_id", "Filtrer par capteur.", "TEMP-E2-S204"),
+                query_param("page", "Numéro de page.", 1, {"type": "integer", "minimum": 1, "default": 1}),
+                query_param("size", "Alertes par page (1 à 100).", 50, {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}),
+            ],
+            "responses": {
+                "200": {"description": "Liste des alertes.", "content": {"application/json": {"example": {
+                    "total": 1, "page": 1, "size": 50, "results": [{
+                        "id": "66f1c0a2b3d4e5f601234567", "rule_id": "66f1c0a2b3d4e5f601234560", "rule_name": "Surchauffe",
+                        "sensor_id": "TEMP-E2-S204", "zone": "E2", "room": "S204", "sensor_type": "temperature",
+                        "severity": "CRITICAL", "value": 31.6, "unit": "°C",
+                        "message": "Température > 30 °C depuis 2 min (min 31,6 °C)", "status": "acquittee",
+                        "triggered_at": "2026-12-14T10:00:00Z", "acknowledged_by": "admin",
+                        "acknowledged_at": "2026-12-14T10:02:00Z", "resolved_by": None, "resolved_at": None,
+                        "comments": [{"user": "admin", "text": "Technicien prévenu", "at": "2026-12-14T10:02:00Z"}],
+                        "notifications": []}]}}}},
+                "400": error_response("Paramètre invalide.", "Le paramètre status doit valoir : active, acquittee, resolue."),
+                **COMMON_ERRORS,
+            },
+        }},
+        "/alert-rules": {"get": {
+            "summary": "Lister les règles d'alerte",
+            "description": "Documents de la collection MongoDB `alert_rules`, du plus ancien au plus récent. "
+                           "Une règle « seuil » est vraie quand la condition est vraie pour tous les relevés de la fenêtre ; "
+                           "une règle « hors_ligne » quand un capteur n'a rien envoyé pendant window_minutes.",
+            "parameters": [query_param("enabled", "Filtrer les règles actives ou inactives.", "true", {
+                "type": "string", "enum": ["true", "false"]})],
+            "responses": {
+                "200": {"description": "Liste des règles.", "content": {"application/json": {"example": {
+                    "total": 1, "results": [{
+                        "id": "66f1c0a2b3d4e5f601234567", "name": "Surchauffe", "description": "Température trop élevée.",
+                        "enabled": True, "kind": "seuil", "sensor_type": "temperature", "zone": None, "sensor_id": None,
+                        "operator": ">", "threshold": 30.0, "window_minutes": 2, "severity": "CRITICAL",
+                        "channels": ["email", "webhook"], "cooldown_minutes": 15, "created_by": "système",
+                        "created_at": "2026-12-13T10:00:00Z", "updated_at": "2026-12-13T10:00:00Z"}]}}}},
+                "400": error_response("Paramètre invalide.", "Le paramètre enabled doit valoir true ou false."),
+                **COMMON_ERRORS,
+            },
+        }},
         "/stats": {"get": {
             "summary": "Statistiques sur les logs",
             "description": "Agrégations Elasticsearch : par niveau, par zone et type, "

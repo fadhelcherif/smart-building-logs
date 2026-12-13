@@ -313,3 +313,23 @@ fieldset.field > legend { margin-bottom: var(--space-2); }
 .live tr.row-new td { animation: row-flash 1.6s ease-out; }
 @keyframes row-flash { from { box-shadow: inset 0 0 0 100px rgba(11, 95, 122, 0.22); } to { box-shadow: inset 0 0 0 100px rgba(11, 95, 122, 0); } }
 @media (prefers-reduced-motion: reduce) { .live tr.row-new td { animation: none; } }
+
+/* ---------- Alert rules ---------- */
+.rule-list { list-style: none; margin: 0; padding: 0; }
+.rule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+        padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.rule:last-child { border-bottom: 0; }
+.rule-text .badge, .rule-text .pill { margin-left: var(--space-2); }
+.rule-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.btn-delete { color: var(--danger); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: #8A1C12; color: #fff; }
+
+/* ---------- Alerts list ---------- */
+.alert-head { flex-wrap: wrap; padding: var(--space-5) var(--space-5) 0; }
+.alert-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.alert-filters label { display: grid; gap: var(--space-1); font-size: var(--size-caption); color: var(--text-2); }
+.alert-table td { vertical-align: top; }
+.alert-actions { display: grid; gap: var(--space-2); min-width: 220px; }
+.nav-count { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: var(--radius-pill); background: var(--danger);
+             color: #fff; font: 600 12px/20px var(--font-sans); text-align: center; }

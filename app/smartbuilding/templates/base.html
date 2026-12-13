@@ -15,9 +15,10 @@
   {% block head %}{% endblock %}
 </head>
 <body>
-  {% macro nav_link(endpoints, url, label) %}
+  {% macro nav_link(endpoints, url, label, count=None) %}
     {% set is_active = request.endpoint in endpoints %}
-    <a class="nav-link{{ ' active' if is_active }}" href="{{ url }}"{% if is_active %} aria-current="page"{% endif %}>{{ label }}</a>
+    <a class="nav-link{{ ' active' if is_active }}" href="{{ url }}"{% if is_active %} aria-current="page"{% endif %}>{{ label }}
+      {%- if count is not none %}<span class="nav-count" id="nav-alerts" title="Alertes actives"{% if not count %} hidden{% endif %}>{{ count }}</span>{% endif %}</a>
   {% endmacro %}
 
   <a class="skip-link" href="#main">Aller au contenu</a>
@@ -39,6 +40,7 @@
         {% endif %}
         {{ nav_link(['live.live'], url_for('live.live'), 'Logs en direct') }}
         {{ nav_link(['search.search', 'search.export'], url_for('search.search'), 'Recherche de logs') }}
+        {{ nav_link(['alerts.alerts', 'alerts.new_rule', 'alerts.edit_rule', 'alerts.delete_rule'], url_for('alerts.alerts'), 'Alertes', ACTIVE_ALERTS) }}
         {{ nav_link(['sensors.sensors', 'sensors.sensor'], url_for('sensors.sensors'), 'Capteurs') }}
         {{ nav_link(['search.history'], url_for('search.history'), 'Historique des recherches') }}
         {{ nav_link(['kibana.kibana'], url_for('kibana.kibana'), 'Tableau de bord Kibana') }}
