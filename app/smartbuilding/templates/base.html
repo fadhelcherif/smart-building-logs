@@ -37,6 +37,7 @@
         {% if g.user.role == "admin" %}
         {{ nav_link(['uploads.upload', 'uploads.confirm', 'uploads.cancel', 'uploads.files'], url_for('uploads.upload'), 'Import de fichiers') }}
         {% endif %}
+        {{ nav_link(['live.live'], url_for('live.live'), 'Logs en direct') }}
         {{ nav_link(['search.search', 'search.export'], url_for('search.search'), 'Recherche de logs') }}
         {{ nav_link(['sensors.sensors', 'sensors.sensor'], url_for('sensors.sensors'), 'Capteurs') }}
         {{ nav_link(['search.history'], url_for('search.history'), 'Historique des recherches') }}

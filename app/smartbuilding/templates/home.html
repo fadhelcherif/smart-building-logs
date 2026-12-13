@@ -23,6 +23,11 @@
   <div class="card kpi"><div class="kpi-label">Température moyenne</div><div class="kpi-figure"><span id="kpi-temp">–</span><span class="unit" id="kpi-temp-unit" hidden> °C</span></div><div class="kpi-legend period-hint">sur 24 heures</div></div>
 </div>
 
+<!-- Live stream (WebSocket) -->
+{% set compact = true %}
+{% include "_live_panel.html" %}
+<div style="height: var(--space-5)"></div>
+
 <!-- Temperature chart + latest alerts -->
 <div class="dash-top">
   <section class="card">
@@ -315,7 +320,7 @@
       $("api-error").hidden = true;
       $("updated").textContent = new Date().toLocaleTimeString("fr-FR");
     } catch (error) {
-      $("api-error").textContent = "Impossible de charger les données du tableau de bord. Nouvel essai dans 60 secondes.";
+      $("api-error").textContent = "Impossible de charger les données du tableau de bord. Nouvel essai dans 10 secondes.";
       $("api-error").hidden = false;
     }
     $("loading").style.display = "none";
@@ -336,7 +341,7 @@
 
   createCharts();
   load();
-  setInterval(load, 60000);   // refresh every minute
+  setInterval(load, 10000);   // refresh every 10 seconds
 </script>
 
 <script>
@@ -427,4 +432,5 @@
   loadImports();
   setInterval(loadImports, 60000);
 </script>
+<script src="{{ url_for('static', filename='js/live.js') }}?v={{ JS_VERSION }}"></script>
 {% endblock %}

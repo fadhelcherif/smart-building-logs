@@ -3,3 +3,5 @@ gunicorn==23.0.0
 elasticsearch==8.15.1
 pymongo==4.10.1
 redis==5.2.0
+flask-sock==0.7.0
+kafka-python==2.2.15

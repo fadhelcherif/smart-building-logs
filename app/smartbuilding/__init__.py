@@ -63,6 +63,9 @@ def create_app():
     from .sensors import bp as sensors_bp
     app.register_blueprint(sensors_bp)
 
+    from .live import init_live
+    init_live(app)
+
     @app.errorhandler(413)
     def too_large(error):
         return render_template("upload.html", error="Fichier trop volumineux : 100 Mo maximum."), 413
@@ -74,9 +77,10 @@ def create_app():
     def inject_layout():
         try:
             version = int(os.path.getmtime(css_path))
+            js_version = int(os.path.getmtime(os.path.join(app.static_folder, "js", "live.js")))
         except OSError:
-            version = 0
-        return {"YEAR": datetime.now().year, "CSS_VERSION": version}
+            version = js_version = 0
+        return {"YEAR": datetime.now().year, "CSS_VERSION": version, "JS_VERSION": js_version}
 
     @app.template_filter("fr_number")
     def fr_number(value):

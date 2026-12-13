@@ -19,6 +19,7 @@ docs_bp = Blueprint("api_docs", __name__)
 
 RATE_LIMIT = 60        # requests per minute per IP
 MAX_SIZE = 100
+DASHBOARD_CACHE_TTL = 5   # seconds: the home page shows a live stream
 
 
 class ApiError(Exception):
@@ -294,7 +295,7 @@ def dashboard():
                         "last": {"$max": "$uploaded_at"}}},
         ]), {})
         data = clean_dashboard(response, uploads)
-        cache_set(key, data)
+        cache_set(key, data, DASHBOARD_CACHE_TTL)
     return jsonify(from_cache=from_cache, period=period, **data)
 
 

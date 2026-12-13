@@ -195,7 +195,7 @@ SPEC = {
             "description": "Indicateurs (KPI), relevés par niveau dans le temps, température moyenne par zone, "
                            "alertes par zone, capteurs les plus en alerte et dernières alertes. "
                            "Les KPI portent sur la période, sauf le total des relevés et les métadonnées des fichiers importés (MongoDB : fichiers, lignes, taille, dernier import). "
-                           "Résultat mis en cache 60 s.",
+                           "Résultat mis en cache 5 s.",
             "parameters": [query_param("period", "Période : 24h (défaut), 7d ou 30d.", "24h", {
                 "type": "string", "enum": ["24h", "7d", "30d"], "default": "24h"})],
             "responses": {

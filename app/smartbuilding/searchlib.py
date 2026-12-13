@@ -31,9 +31,9 @@ def cache_get(key):
         return None
 
 
-def cache_set(key, value):
+def cache_set(key, value, ttl=CACHE_TTL):
     try:
-        current_app.redis.setex(key, CACHE_TTL, json.dumps(value))
+        current_app.redis.setex(key, ttl, json.dumps(value))
     except Exception:
         pass
 

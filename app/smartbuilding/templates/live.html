@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block page_title %}Logs en direct{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Relevés des capteurs reçus en temps réel (Kafka → WebSocket), sans actualiser la page.</p>{% endblock %}
+
+{% block content %}
+{% set compact = false %}
+{% include "_live_panel.html" %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/live.js') }}?v={{ JS_VERSION }}"></script>
+{% endblock %}

@@ -1,0 +1,49 @@
+{# "En direct" panel, used on the home page (compact) and on /live (full). Filled by static/js/live.js #}
+<section class="card live{{ ' is-compact' if compact }}" id="live" data-max-rows="{{ 15 if compact else 200 }}">
+  <div class="card-head">
+    <h2 class="card-title">{{ "En direct" if compact else "Flux des capteurs" }}</h2>
+    <div class="live-head-right">
+      {% if compact %}<a class="btn btn-secondary" href="{{ url_for('live.live') }}">Voir les logs en direct</a>{% endif %}
+      <span class="pill pill-gray" id="live-status" role="status">Connexion…</span>
+    </div>
+  </div>
+
+  <!-- Live counters -->
+  {% if not compact %}
+  <div class="live-kpis">
+    <div class="card kpi"><div class="kpi-label">Relevés/seconde</div><div class="kpi-figure" id="live-rate">–</div><div class="kpi-legend">moyenne sur 10 s</div></div>
+    <div class="card kpi"><div class="kpi-label">Alertes (1 min)</div><div class="kpi-figure" id="live-alerts">–</div><div class="kpi-legend" id="live-alerts-detail">&nbsp;</div></div>
+    <div class="card kpi"><div class="kpi-label">Capteurs actifs</div><div class="kpi-figure" id="live-sensors">–</div><div class="kpi-legend">sur la dernière minute</div></div>
+    <div class="card kpi"><div class="kpi-label">Latence d'ingestion</div><div class="kpi-figure"><span id="live-lag">–</span><span class="unit"> s</span></div><div class="kpi-legend">entre le capteur et l'écran</div></div>
+  </div>
+  {% endif %}
+
+  <h3 class="live-subtitle">Relevés par seconde (60 s)</h3>
+  <div class="chart-box live-chart"><canvas id="live-chart"></canvas></div>
+
+  {% if not compact %}
+  <!-- Controls -->
+  <div class="live-controls">
+    <button type="button" class="btn btn-secondary" id="live-pause">Pause</button>
+    <span class="caption" id="live-pending" hidden></span>
+    <div class="field"><label for="live-level">Niveau</label>
+      <select class="select" id="live-level">
+        <option value="">Tous</option><option>CRITICAL</option><option>ERROR</option><option>WARNING</option><option>INFO</option>
+      </select></div>
+    <div class="field"><label for="live-zone">Zone</label>
+      <select class="select" id="live-zone">
+        <option value="">Toutes</option><option>SS</option><option>E0</option><option>E1</option><option>E2</option><option>E3</option>
+      </select></div>
+    <label class="live-check"><input type="checkbox" id="live-scroll" checked> Défilement auto</label>
+  </div>
+
+  <!-- Stream table: newest on top -->
+  <div class="table-scroll live-scroll" id="live-scroll-box">
+    <table class="table">
+      <thead><tr><th>Heure (UTC)</th><th>Niveau</th><th>Capteur</th><th>Zone · salle</th><th>Valeur</th><th>Message</th></tr></thead>
+      <tbody id="live-body"><tr class="empty-row"><td colspan="6">En attente de relevés…</td></tr></tbody>
+    </table>
+  </div>
+  <p class="caption" style="margin-top: 12px" id="live-footer">Les relevés arrivent par WebSocket depuis Kafka : aucun rafraîchissement de la page.</p>
+  {% endif %}
+</section>

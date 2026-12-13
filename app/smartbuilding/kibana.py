@@ -31,7 +31,7 @@ def kibana():
     if period not in PERIODS:
         period = "24h"
 
-    g_param = f"(refreshInterval:(pause:!f,value:30000),time:(from:{PERIODS[period][1]},to:now))"
+    g_param = f"(refreshInterval:(pause:!f,value:10000),time:(from:{PERIODS[period][1]},to:now))"
     view = f"{base}/app/dashboards#/view/{dashboard_id}"
     return render_template(
         "kibana.html",

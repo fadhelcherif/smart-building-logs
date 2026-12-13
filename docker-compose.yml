@@ -39,6 +39,73 @@ services:
     restart: "no"
     
 
+  # Single Kafka broker in KRaft mode (no ZooKeeper): the live sensor stream goes through it
+  kafka:
+    image: apache/kafka:3.8.1
+    container_name: sb-kafka
+    environment:
+      - KAFKA_NODE_ID=1
+      - KAFKA_PROCESS_ROLES=broker,controller
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      # One broker: every replication factor is 1
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
+      - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
+      - KAFKA_HEAP_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      - smartbuilding-net
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  # One-shot: creates the topic (like es-setup)
+  kafka-init:
+    image: apache/kafka:3.8.1
+    container_name: sb-kafka-init
+    networks:
+      - smartbuilding-net
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic sensor-readings --partitions 3 --replication-factor 1
+    restart: "no"
+
+  # Sends one reading per sensor to Kafka every INTERVAL_SECONDS, with the current time
+  sensor-simulator:
+    build: ./sensor-simulator
+    container_name: sb-sensor-simulator
+    environment:
+      - KAFKA_SERVERS=kafka:9092
+      # AVERAGE seconds between two readings of one sensor (each send is +/- 30 % random)
+      - INTERVAL_SECONDS=${INTERVAL_SECONDS:-10}
+      # none, surchauffe, co2 or hors-ligne: forces an incident for a demo
+      - SCENARIO=${SCENARIO:-none}
+      # Random incidents per hour for the whole building (0 = none)
+      - INCIDENT_RATE=${INCIDENT_RATE:-3}
+      # Empty = different every run, a number = reproducible run
+      - SEED=${SEED:-}
+    networks:
+      - smartbuilding-net
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   logstash:
     image: docker.elastic.co/logstash/logstash:${ELASTIC_VERSION}
     container_name: sb-logstash
@@ -53,6 +120,8 @@ services:
       - smartbuilding-net
     depends_on:
       es-setup:
+        condition: service_completed_successfully
+      kafka-init:
         condition: service_completed_successfully
 
   kibana:
@@ -131,6 +200,7 @@ services:
       - MONGO_URL=mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/
       - REDIS_URL=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
+      - KAFKA_BOOTSTRAP=kafka:9092
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - KIBANA_PUBLIC_URL=${KIBANA_PUBLIC_URL:-http://localhost:5601}
@@ -160,3 +230,4 @@ volumes:
   es-data:
   mongo-data:
   redis-data:
+  kafka-data:

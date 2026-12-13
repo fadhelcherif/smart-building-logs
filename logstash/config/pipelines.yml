@@ -2,3 +2,5 @@
   path.config: "/usr/share/logstash/pipeline/csv.conf"
 - pipeline.id: json
   path.config: "/usr/share/logstash/pipeline/json.conf"
+- pipeline.id: kafka
+  path.config: "/usr/share/logstash/pipeline/kafka.conf"

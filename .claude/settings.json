@@ -1,7 +1,16 @@
 {
   "permissions": {
     "allow": [
-      "Bash(wc -l app/smartbuilding/*.py app/smartbuilding/templates/*.html)"
+      "Bash(wc -l app/smartbuilding/*.py app/smartbuilding/templates/*.html)",
+      "Bash(docker compose *)",
+      "Bash(tasklist)",
+      "Bash(export MSYS_NO_PATHCONV=1)",
+      "Bash(docker run *)",
+      "Bash(python -)",
+      "Bash(sed -n '/Controls/,/WebSocket with/p' app/smartbuilding/static/js/live.js)",
+      "Bash(python -c \"import ast;ast.parse\\(open\\('app/smartbuilding/live.py',encoding='utf-8'\\).read\\(\\)\\)\")",
+      "Bash(BUILDX_BAKE_ENTITLEMENTS_FS=0 docker compose up -d --build flask)",
+      "Bash(timeout 100 node ws.js)"
     ]
   }
 }
