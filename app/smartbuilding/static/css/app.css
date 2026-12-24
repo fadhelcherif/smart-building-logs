@@ -333,3 +333,8 @@ fieldset.field > legend { margin-bottom: var(--space-2); }
 .alert-actions { display: grid; gap: var(--space-2); min-width: 220px; }
 .nav-count { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: var(--radius-pill); background: var(--danger);
              color: #fff; font: 600 12px/20px var(--font-sans); text-align: center; }
+
+.text-error { color: var(--danger); }
+.renotify { margin-top: var(--space-2); }
+.json { margin: 0; padding: var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control);
+        font: 400 var(--size-caption) var(--font-mono); white-space: pre-wrap; word-break: break-word; }

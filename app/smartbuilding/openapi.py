@@ -148,6 +148,31 @@ SPEC = {
                 **COMMON_ERRORS,
             },
         }},
+        "/predictions": {"get": {
+            "summary": "Prévision de température sur 24 heures",
+            "description": "Pour chaque capteur de température : prévision des 24 prochaines heures (valeur prévue et intervalle de "
+                           "confiance à 95 %), alertes préventives (heures prévues au-dessus des seuils) et métadonnées du modèle "
+                           "(régression linéaire, erreurs MAE et RMSE). Résultat mis en cache 10 minutes.",
+            "parameters": [query_param("sensor_id", "Un seul capteur (tous par défaut).", "TEMP-E2-S204")],
+            "responses": {
+                "200": {"description": "Prévisions.", "content": {"application/json": {"example": {
+                    "from_cache": False, "generated_at": "2026-12-24T15:20:00Z",
+                    "model": {"chosen": "Régression linéaire", "trained_at": "2026-12-24T15:00:00Z",
+                              "period_from": "2026-12-17T00:00:00Z", "period_to": "2026-12-24T15:00:00Z", "rows": 1300,
+                              "metrics": {"linear": {"mae": 0.31, "rmse": 0.4}, "boosting": {"mae": 0.45, "rmse": 0.6}}},
+                    "sensors": [{"sensor_id": "TEMP-E2-S204", "zone": "E2", "room": "S204",
+                                 "thresholds": {"warning": 26, "critical": 30}, "max_predicted": 31.2,
+                                 "forecast": [{"time": "2026-12-24T16:00:00Z", "predicted": 31.2, "low": 30.5, "high": 31.9}],
+                                 "warnings": []}],
+                    "warnings": [{"sensor_id": "TEMP-E2-S204", "room": "S204", "zone": "E2", "severity": "CRITICAL",
+                                  "from": "2026-12-25T14:00:00Z", "to": "2026-12-25T16:00:00Z", "max_predicted": 31.2,
+                                  "message": "Salle S204 : risque de surchauffe demain entre 14 h et 16 h (max prévu 31,2 °C)"}]}}}},
+                "400": error_response("Capteur invalide.", "Identifiant de capteur invalide."),
+                "404": error_response("Capteur sans données.", "Capteur introuvable ou sans données de température."),
+                "503": error_response("Pas de modèle entraîné.", "Aucun modèle de prévision : entraînez-le depuis la page Prévisions."),
+                **COMMON_ERRORS,
+            },
+        }},
         "/alerts": {"get": {
             "summary": "Lister les alertes",
             "description": "Alertes créées par le worker (collection MongoDB `alerts`), de la plus récente à la plus ancienne. "

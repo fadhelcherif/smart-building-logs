@@ -9,10 +9,11 @@ import math
 from datetime import datetime, timezone
 
 from bson import ObjectId
-from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 from pymongo.errors import DuplicateKeyError
 
 from .auth import login_required, role_required, safe_next
+from .notifier import notify_channels, test_alert
 from .searchlib import parse_page
 from .sensorlib import TYPE_LABELS
 from .validation import SENSOR_ID, TYPES
@@ -319,6 +320,42 @@ def toggle_rule(rule_id):
     rules_collection().update_one({"_id": rule["_id"]}, {"$set": {"enabled": not rule["enabled"],
                                                                   "updated_at": datetime.now(timezone.utc)}})
     return redirect(url_for("alerts.alerts"))
+
+
+def flash_results(results, prefix=""):
+    """Show the result of each channel (email, webhook) at the top of the page."""
+    for item in results:
+        failed = item["status"] in ("erreur", "échec")
+        flash(f"{prefix}{item['detail']}" + ("" if failed else " ✓"), "error" if failed else "ok")
+        print(f"{prefix or 'Notification '}{item['channel']} : {item['status']} — {item['detail']}", flush=True)
+
+
+@bp.route("/alerts/rules/<rule_id>/test", methods=["POST"])
+@role_required("admin")
+def test_rule(rule_id):
+    """"Tester": send a test on every channel of this rule (same code and settings as the worker)."""
+    rule = find_rule(rule_id)
+    flash_results(notify_channels(test_alert(rule, g.user["username"]), rule, "alert.test"), "Test : ")
+    return redirect(url_for("alerts.alerts"))
+
+
+@bp.route("/alerts/<alert_id>/renotify", methods=["POST"])
+@role_required("admin")
+def renotify_alert(alert_id):
+    """"Renvoyer les notifications": same channels as the rule, new results are added to the alert."""
+    if not ObjectId.is_valid(alert_id):
+        abort(404)
+    alert = alerts_collection().find_one({"_id": ObjectId(alert_id)})
+    if alert is None:
+        abort(404)
+    rule = rules_collection().find_one({"_id": ObjectId(alert["rule_id"])}) if ObjectId.is_valid(alert["rule_id"]) else None
+    if rule is None:
+        flash("La règle de cette alerte a été supprimée : impossible de renvoyer les notifications.", "error")
+    else:
+        results = notify_channels(alert, rule, "alert.triggered")
+        alerts_collection().update_one({"_id": alert["_id"]}, {"$push": {"notifications": {"$each": results}}})
+        flash_results(results, "Renvoi : ")
+    return redirect(safe_next(request.form.get("next", url_for("alerts.alerts"))))
 
 
 @bp.route("/alerts/rules/<rule_id>/delete", methods=["GET", "POST"])

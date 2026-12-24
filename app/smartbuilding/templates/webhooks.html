@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block page_pre %}<a class="back-link" href="{{ url_for('alerts.alerts') }}">← Alertes</a>{% endblock %}
+{% block page_title %}Webhooks reçus{% endblock %}
+{% block page_subtitle %}<p class="subtitle">Récepteur de test : les {{ keep }} derniers contenus reçus sur <span class="mono">POST /webhook-test</span>.</p>{% endblock %}
+{% block page_actions %}
+<form method="post" action="{{ url_for('webhooks.clear') }}"><button type="submit" class="btn btn-secondary btn-delete">Effacer</button></form>
+{% endblock %}
+
+{% block content %}
+{% for entry in received %}
+<section class="card">
+  <div class="card-head"><h2 class="card-title">{{ entry.payload.get("event", "Contenu reçu") if entry.payload is mapping else "Contenu reçu" }}</h2>
+    <span class="caption mono">{{ entry.at|fr_datetime }} UTC</span></div>
+  <pre class="json">{{ entry.pretty }}</pre>
+</section>
+{% else %}
+<section class="card"><p class="muted">Aucun webhook reçu pour le moment. Utilisez « Tester » sur une règle qui a le canal webhook.</p></section>
+{% endfor %}
+{% endblock %}

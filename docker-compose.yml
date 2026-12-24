@@ -3,6 +3,7 @@ services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
     container_name: sb-elasticsearch
+    mem_limit: 1g
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
@@ -21,6 +22,7 @@ services:
   es-setup:
     image: curlimages/curl:8.10.1
     container_name: sb-es-setup
+    mem_limit: 64m
     volumes:
       - ./elasticsearch:/setup:ro
     networks:
@@ -43,6 +45,7 @@ services:
   kafka:
     image: apache/kafka:3.8.1
     container_name: sb-kafka
+    mem_limit: 768m
     environment:
       - KAFKA_NODE_ID=1
       - KAFKA_PROCESS_ROLES=broker,controller
@@ -57,7 +60,7 @@ services:
       - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
       - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
       - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
-      - KAFKA_HEAP_OPTS=-Xms512m -Xmx512m
+      - KAFKA_HEAP_OPTS=-Xms256m -Xmx512m
     volumes:
       - kafka-data:/var/lib/kafka/data
     networks:
@@ -73,6 +76,7 @@ services:
   kafka-init:
     image: apache/kafka:3.8.1
     container_name: sb-kafka-init
+    mem_limit: 64m
     networks:
       - smartbuilding-net
     depends_on:
@@ -89,6 +93,7 @@ services:
   sensor-simulator:
     build: ./sensor-simulator
     container_name: sb-sensor-simulator
+    mem_limit: 128m
     environment:
       - KAFKA_SERVERS=kafka:9092
       # AVERAGE seconds between two readings of one sensor (each send is +/- 30 % random)
@@ -109,9 +114,10 @@ services:
   logstash:
     image: docker.elastic.co/logstash/logstash:${ELASTIC_VERSION}
     container_name: sb-logstash
+    mem_limit: 1g
     environment:
       - XPACK_MONITORING_ENABLED=false
-      - LS_JAVA_OPTS=-Xms256m -Xmx256m
+      - LS_JAVA_OPTS=-Xms256m -Xmx512m
     volumes:
       - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
       - ./uploads:/usr/share/logstash/uploads
@@ -127,8 +133,10 @@ services:
   kibana:
     image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION}
     container_name: sb-kibana
+    mem_limit: 1g
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - NODE_OPTIONS=--max-old-space-size=512
     ports:
       - "5601:5601"
     networks:
@@ -146,6 +154,7 @@ services:
   kibana-setup:
     image: curlimages/curl:8.10.1
     container_name: sb-kibana-setup
+    mem_limit: 64m
     volumes:
       - ./kibana:/setup:ro
     networks:
@@ -165,6 +174,8 @@ services:
   mongodb:
     image: mongo:7.0
     container_name: sb-mongodb
+    mem_limit: 512m
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
     environment:
       - MONGO_INITDB_ROOT_USERNAME=${MONGO_USER}
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD}
@@ -181,6 +192,7 @@ services:
   redis:
     image: redis:7.2-alpine
     container_name: sb-redis
+    mem_limit: 128m
     command: redis-server --appendonly yes
     volumes:
       - redis-data:/data
@@ -195,18 +207,32 @@ services:
   flask:
     build: ./app
     container_name: sb-flask
+    mem_limit: 384m
     environment:
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - MONGO_URL=mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/
       - REDIS_URL=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
       - KAFKA_BOOTSTRAP=kafka:9092
+      # Email settings (see .env.example): Mailpit by default, Gmail if you set them in .env
+      - SMTP_HOST=${SMTP_HOST:-mailpit}
+      - SMTP_PORT=${SMTP_PORT:-1025}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_TLS=${SMTP_TLS:-false}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-alertes@smartbuilding.local}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-equipe@smartbuilding.local}
+      # Webhook of the alerts (default: the test receiver of the web app); format: json, discord, slack or teams
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-http://flask:8000/webhook-test}
+      - ALERT_WEBHOOK_FORMAT=${ALERT_WEBHOOK_FORMAT:-json}
+      - APP_PUBLIC_URL=${APP_PUBLIC_URL:-http://localhost:8000}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - KIBANA_PUBLIC_URL=${KIBANA_PUBLIC_URL:-http://localhost:5601}
       - KIBANA_DASHBOARD_ID=${KIBANA_DASHBOARD_ID:-99973e77-b384-4cfb-b095-a42f4e81396a}
     volumes:
       - ./uploads:/app/uploads
+      - ml-models:/app/models      # the trained forecast model survives a rebuild
     ports:
       - "8000:8000"
     networks:
@@ -223,10 +249,22 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+  # Fake mail server for tests: web inbox on http://localhost:8025 (nothing leaves your machine)
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    container_name: sb-mailpit
+    mem_limit: 128m
+    ports:
+      - "8025:8025"
+    networks:
+      - smartbuilding-net
+    restart: unless-stopped
+
   # Checks the alert rules on the live readings every ALERT_CHECK_SECONDS (same image as flask)
   alert-worker:
     build: ./app
     container_name: sb-alert-worker
+    mem_limit: 256m
     command: ["python", "-m", "smartbuilding.alert_worker"]
     environment:
       - ELASTICSEARCH_URL=http://elasticsearch:9200
@@ -234,6 +272,18 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
       - ALERT_CHECK_SECONDS=${ALERT_CHECK_SECONDS:-30}
+      # Email settings (see .env.example): Mailpit by default, Gmail if you set them in .env
+      - SMTP_HOST=${SMTP_HOST:-mailpit}
+      - SMTP_PORT=${SMTP_PORT:-1025}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_TLS=${SMTP_TLS:-false}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-alertes@smartbuilding.local}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-equipe@smartbuilding.local}
+      # Webhook of the alerts (default: the test receiver of the web app); format: json, discord, slack or teams
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-http://flask:8000/webhook-test}
+      - ALERT_WEBHOOK_FORMAT=${ALERT_WEBHOOK_FORMAT:-json}
+      - APP_PUBLIC_URL=${APP_PUBLIC_URL:-http://localhost:8000}
     networks:
       - smartbuilding-net
     depends_on:
@@ -253,3 +303,4 @@ volumes:
   mongo-data:
   redis-data:
   kafka-data:
+  ml-models:

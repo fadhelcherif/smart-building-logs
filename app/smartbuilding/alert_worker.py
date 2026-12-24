@@ -12,6 +12,7 @@ from elasticsearch import Elasticsearch
 from pymongo import MongoClient
 
 from .alerts import OPEN_STATUSES, UNITS, french_number
+from .notifier import notify_channels
 from .sensorlib import TYPE_LABELS, clean_unit
 from .searchlib import INDEX
 
@@ -107,8 +108,13 @@ def find_offline_matches(es, rds, rule):
     return matches
 
 
-def notify(alert, rule):
-    """Send the email / webhook of a new alert. Step 3 will fill this."""
+def notify(db, alert, rule):
+    """Send the alert on the channels of the rule and keep the results on the alert."""
+    results = notify_channels(alert, rule, "alert.triggered")
+    if results:
+        db["alerts"].update_one({"_id": alert["_id"]}, {"$push": {"notifications": {"$each": results}}})
+    for item in results:      # one short line per channel (never the password)
+        print(f"Notification {item['channel']} : {item['status']} — {item['detail']}", flush=True)
 
 
 def create_alert(db, rds, rule, match):
@@ -127,7 +133,7 @@ def create_alert(db, rds, rule, match):
     db["alerts"].insert_one(alert)
     rds.setex(cooldown_key, rule["cooldown_minutes"] * 60, "1")
     print(f"Alerte : {rule['name']} {sensor_key} — {match['message']}", flush=True)
-    notify(alert, rule)
+    notify(db, alert, rule)
     return True
 
 

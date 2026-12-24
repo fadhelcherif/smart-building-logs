@@ -8,6 +8,7 @@ from pymongo.errors import PyMongoError
 from werkzeug.datastructures import MultiDict
 
 from . import sensorlib
+from .ml.forecast import ModelMissing, get_predictions
 from .alerts import SEVERITIES, STATUSES, alerts_collection, rules_collection
 from .openapi import SPEC
 from .searchlib import (PAGE_SIZE, INDEX, allowed, build_query, cache_get, cache_key, cache_set,
@@ -257,6 +258,28 @@ def alerts():
         doc["id"] = str(doc.pop("_id"))
         results.append(to_json(doc))
     return jsonify(total=alerts_collection().count_documents(query), page=page, size=size, results=results)
+
+
+@bp.route("/predictions")
+def predictions():
+    sensor_id = request.args.get("sensor_id", "").strip().upper()
+    if sensor_id and not SENSOR_ID.match(sensor_id):
+        raise ApiError("Identifiant de capteur invalide.")
+    try:
+        data, from_cache = get_predictions()
+    except ModelMissing:
+        return jsonify(error="Aucun modèle de prévision : entraînez-le depuis la page Prévisions."), 503
+
+    sensors, warnings = data["sensors"], data["warnings"]
+    if sensor_id:
+        sensors = [s for s in sensors if s["sensor_id"] == sensor_id]
+        if not sensors:
+            raise ApiError("Capteur introuvable ou sans données de température.", 404)
+        warnings = [w for w in warnings if w["sensor_id"] == sensor_id]
+    # The history is only used by the page: the API sends the forecast, the warnings and the model
+    return jsonify(from_cache=from_cache, generated_at=data["generated_at"], model=data["model"],
+                   sensors=[{key: value for key, value in s.items() if key != "history"} for s in sensors],
+                   warnings=warnings)
 
 
 @bp.route("/stats")

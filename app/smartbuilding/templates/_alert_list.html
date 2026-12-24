@@ -12,6 +12,7 @@
             <div class="caption">Règle « {{ a.rule_name }} »
               {%- if a.acknowledged_by %} · acquittée par {{ a.acknowledged_by }} le {{ a.acknowledged_at.strftime("%d/%m à %H:%M") }}{% endif %}
               {%- if a.resolved_by %} · résolue par {{ a.resolved_by }} le {{ a.resolved_at.strftime("%d/%m à %H:%M") }}{% endif %}</div>
+            {% for n in a.notifications %}<div class="caption{{ ' text-error' if n.status in ('erreur', 'échec') }}">{{ "🔗" if n.channel == "webhook" else "✉" }} {{ n.detail }}</div>{% endfor %}
             {% for c in a.comments %}<div class="caption">{{ c.user }} : « {{ c.text }} »</div>{% endfor %}
           </td>
           <td>
@@ -32,6 +33,12 @@
               </div>
             </form>
             {% else %}–{% endif %}
+            {% if g.user.role == "admin" %}
+            <form method="post" action="{{ url_for('alerts.renotify_alert', alert_id=a._id) }}" class="renotify">
+              <input type="hidden" name="next" value="{{ back }}">
+              <button type="submit" class="btn btn-secondary">Renvoyer les notifications</button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% else %}

@@ -4,6 +4,9 @@
 {% block page_subtitle %}<p class="subtitle" id="active-subtitle">{{ active_count }} alerte{{ "s" if active_count > 1 }} active{{ "s" if active_count > 1 }}</p>{% endblock %}
 
 {% block content %}
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<div class="notice notice-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>
+{% endfor %}
 <section class="card card-flush">
   <div class="card-head alert-head">
     <h2 class="card-title">Liste des alertes</h2>
@@ -30,7 +33,12 @@
 <section class="card">
   <div class="card-head">
     <h2 class="card-title">Règles d'alerte</h2>
-    {% if g.user.role == "admin" %}<a class="btn btn-primary" href="{{ url_for('alerts.new_rule') }}">+ Nouvelle règle</a>{% endif %}
+    {% if g.user.role == "admin" %}
+    <div class="btn-group">
+      <a class="btn btn-secondary" href="{{ url_for('webhooks.list_received') }}">Webhooks reçus</a>
+      <a class="btn btn-primary" href="{{ url_for('alerts.new_rule') }}">+ Nouvelle règle</a>
+    </div>
+    {% endif %}
   </div>
 
   <ul class="rule-list">
@@ -50,6 +58,9 @@
           <a class="btn btn-secondary" href="{{ url_for('alerts.edit_rule', rule_id=rule._id) }}">Modifier</a>
           <form method="post" action="{{ url_for('alerts.toggle_rule', rule_id=rule._id) }}">
             <button type="submit" class="btn btn-secondary">{{ "Désactiver" if rule.enabled else "Activer" }}</button>
+          </form>
+          <form method="post" action="{{ url_for('alerts.test_rule', rule_id=rule._id) }}">
+            <button type="submit" class="btn btn-secondary">Tester</button>
           </form>
           <a class="btn btn-secondary btn-delete" href="{{ url_for('alerts.delete_rule', rule_id=rule._id) }}">Supprimer</a>
         </div>

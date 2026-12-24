@@ -67,6 +67,15 @@ def create_app():
     app.register_blueprint(alerts_bp)
     init_alerts(app)   # unique rule name + 3 default rules
 
+    from .predictions import bp as predictions_bp
+    app.register_blueprint(predictions_bp)
+
+    from .ml.train import train_in_background_if_missing
+    train_in_background_if_missing(app.es)   # first start: learn from the history in a thread
+
+    from .webhooks import bp as webhooks_bp
+    app.register_blueprint(webhooks_bp)
+
     from .live import init_live
     init_live(app)
 

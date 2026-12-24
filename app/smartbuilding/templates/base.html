@@ -42,6 +42,7 @@
         {{ nav_link(['search.search', 'search.export'], url_for('search.search'), 'Recherche de logs') }}
         {{ nav_link(['alerts.alerts', 'alerts.new_rule', 'alerts.edit_rule', 'alerts.delete_rule'], url_for('alerts.alerts'), 'Alertes', ACTIVE_ALERTS) }}
         {{ nav_link(['sensors.sensors', 'sensors.sensor'], url_for('sensors.sensors'), 'Capteurs') }}
+        {{ nav_link(['predictions.predictions'], url_for('predictions.predictions'), 'Prévisions') }}
         {{ nav_link(['search.history'], url_for('search.history'), 'Historique des recherches') }}
         {{ nav_link(['kibana.kibana'], url_for('kibana.kibana'), 'Tableau de bord Kibana') }}
         {{ nav_link(['api_docs.docs'], url_for('api_docs.docs'), 'Documentation API') }}
